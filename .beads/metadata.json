@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "insola",
+  "project_id": "27f93994-9f96-4782-97b1-b736400e568c"
+}
