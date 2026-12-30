@@ -48,9 +48,15 @@ Swap implementations behind the same interfaces. UI already trusted.
 - Fused Location one-shot at launch; manual lat/lon override still available.
 - Keep dev mode as a toggle — invaluable for debugging later phases.
 
-**Checkpoint 2 (manual):** Install on device/emulator; allow location; see live UV for your area, the day's curve, and a plausible "time to burn" that shrinks as the sun gets stronger. Switch sensitivity preset — time-to-burn responds. Override location to a high-UV latitude — values change. Dev mode still works as a fallback.
+**Checkpoint 2 (manual):** Install on
+device/emulator; allow location; see live UV for your area, the day's curve,
+and a plausible "time to burn" that shrinks as the sun gets stronger. Switch
+sensitivity preset — time-to-burn responds. Override location to a high-UV
+latitude — values change. Dev mode still works as a fallback.
 
 ## Phase 3 — Manual corrections + timeline + persistence
+
+**Blocked by:** Compose Navigation
 
 Make the model inspectable and correctable before adding passive inference.
 
@@ -60,9 +66,13 @@ Make the model inspectable and correctable before adding passive inference.
 - Timeline screen: chronological strip of intervals with factor and dose contribution.
 - Dashboard dose reflects corrections, not naive continuous-outdoor.
 
+Manual locations and multi-day forecasts are optional and separate from this phase.
+
 **Checkpoint 3 (manual):** Tap "indoors" for an hour, then "outside" — dose accumulation pauses and resumes; timeline shows the gap. Apply sunscreen — time-to-burn jumps out. Kill app, relaunch — state persists.
 
 ## Phase 4 — Passive estimation
+
+**Blocked by:** Phase 3
 
 Only once the manual model feels honest.
 
@@ -77,6 +87,8 @@ Only once the manual model feels honest.
 
 ## Phase 5 — Polish
 
+**Blocked by:** Phase 3
+
 Notifications (budget near, vit-D reached), data deletion, defaults tuning, confidence copy.
 
 **Checkpoint 5 (manual):** Cross 80% of budget → notification fires once. Settings → delete-all clears DB.
@@ -86,4 +98,6 @@ Notifications (budget near, vit-D reached), data deletion, defaults tuning, conf
 - **UV provider:** Open-Meteo for MVP (free, no key, hourly UV). OpenUV needs a key and has request limits.
 - **Unit:** keep UV-index-hours internally; never show raw to user.
 - **Module layout:** keep current 2-module layout (`:shared`, `:composeApp`) for MVP. Split into the doc's 4-module layout only if compile times or KMP boundaries demand it — premature for the skeleton.
-- **iOS:** stay stubbed; keep all model code free of Android imports so re-enabling iOS targets later is mechanical.
+- **DI:** keep manual constructor injection unless it becomes unwieldy.
+- **iOS:** stay stubbed; keep all model code free of Android imports so
+  re-enabling iOS targets later is mechanical.

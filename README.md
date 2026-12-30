@@ -53,12 +53,7 @@ The `iosApp/` directory currently contains only `iOSApp.swift`. Generate the Xco
 
 ## Next steps
 
-- Background location collection (the location layer is structured for it; v1 is foreground-only).
-- Offline caching / persistence of the day's forecast (SQLDelight or Room).
-- Manual city/coordinate entry and multi-day forecasts.
-- Add Koin if manual DI in `MainActivity` grows unwieldy.
-- Add Navigation Compose Multiplatform when a second screen is needed.
-- iOS: re-enable targets (see [`iosApp/README.md`](iosApp/README.md)) and supply a Core Location `DeviceLocationSource`.
+See [`plans/open_issues.md`](plans/open_issues.md).
 
 ## License
 

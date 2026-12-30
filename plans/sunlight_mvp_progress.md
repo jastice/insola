@@ -143,7 +143,7 @@ JAVA_HOME=…/jdk-17 ./gradlew :shared:testAndroidHostTest   # 96 tests, 0 failu
 JAVA_HOME=…/jdk-17 ./gradlew :composeApp:assembleDebug      # BUILD SUCCESSFUL
 ```
 
-New tests: now/scrubber decoupling (readouts track `now`, invariant to preview); Open-Meteo JSON decode (25 samples, slot 0 at local midnight, peak, null→0.0); DST spring-forward / fall-back day building; fallback-chain ordering (Gps > LastKnown > Ip > Timezone). **Manual on-device run (emulator with Play Services) still pending** — couldn't run hardware here.
+New tests: now/scrubber decoupling (readouts track `now`, invariant to preview); Open-Meteo JSON decode (25 samples, slot 0 at local midnight, peak, null→0.0); DST spring-forward / fall-back day building; fallback-chain ordering (Gps > LastKnown > Ip > Timezone). **Manual on-device run (emulator with Play Services) still pending**.
 
 ### Notes / decisions
 
@@ -154,12 +154,13 @@ New tests: now/scrubber decoupling (readouts track `now`, invariant to preview);
 
 ## Phase 3 — Manual corrections + timeline + persistence
 
-Not started.
+Partly done: outdoor times and sunscreen can be edited, and today's entries are saved on the device. What's
+left is in [`open_issues.md`](open_issues.md).
 
 ## Phase 4 — Passive estimation
 
-Not started.
+Not started. Depends on Phase 3.
 
 ## Phase 5 — Polish
 
-Not started.
+Not started. Depends on Phase 3.
