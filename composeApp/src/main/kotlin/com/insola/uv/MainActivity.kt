@@ -20,6 +20,7 @@ import com.insola.uv.location.ChainedLocationProvider
 import com.insola.uv.location.DeviceLocationProvider
 import com.insola.uv.location.FusedDeviceLocationSource
 import com.insola.uv.location.IpLocationProvider
+import com.insola.uv.location.OpenMeteoPlaceSearch
 import com.insola.uv.location.TimezoneLocationProvider
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
@@ -28,6 +29,7 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
@@ -80,14 +82,18 @@ class MainActivity : ComponentActivity() {
             viewModelFactory(forecastProvider, locationProvider),
         )[DashboardViewModel::class.java]
 
-        if (!hasLocationPermission()) {
-            locationPermissionLauncher.launch(
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
-            )
-        }
+        if (viewModel.usesDeviceLocation) requestLocationPermissionIfNeeded()
 
         setContent {
-            App(viewModel = viewModel, devMode = BuildConfig.DEBUG, onSkyDarkChange = ::matchSystemBars)
+            App(
+                viewModel = viewModel,
+                devMode = BuildConfig.DEBUG,
+                onSkyDarkChange = ::matchSystemBars,
+                onUseDeviceLocation = {
+                    viewModel.useDeviceLocation()
+                    requestLocationPermissionIfNeeded()
+                },
+            )
         }
     }
 
@@ -115,6 +121,13 @@ class MainActivity : ComponentActivity() {
         if (isFinishing) httpClient.close()
     }
 
+    private fun requestLocationPermissionIfNeeded() {
+        if (hasLocationPermission()) return
+        locationPermissionLauncher.launch(
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+        )
+    }
+
     private fun hasLocationPermission(): Boolean =
         checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -129,6 +142,7 @@ class MainActivity : ComponentActivity() {
                 forecastProvider,
                 locationProvider,
                 store = preferencesUserDataStore(this@MainActivity),
+                placeSearch = OpenMeteoPlaceSearch(httpClient, Locale.getDefault().language),
             ) as T
     }
 }

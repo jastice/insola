@@ -18,6 +18,9 @@ import com.insola.uv.dose.BurnTier
 import com.insola.uv.dose.VitaminDModel
 import com.insola.uv.location.LocationProvider
 import com.insola.uv.location.LocationSource
+import com.insola.uv.location.Place
+import com.insola.uv.location.PlaceSearch
+import com.insola.uv.location.ResolvedLocation
 import com.insola.uv.location.timezoneCentroid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -35,6 +38,7 @@ import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.offsetAt
 import kotlinx.datetime.todayIn
 import kotlin.time.Duration
 
@@ -128,6 +132,10 @@ data class DashboardUiState(
     /** Where the live location came from (drives the precision hint); null in fixture mode. */
     val locationSource: LocationSource?,
     val mode: DayMode,
+    /** The hand-picked place, or null while following the phone's location. */
+    val chosenPlace: Place? = null,
+    /** The clock shown is the chosen place's, not the phone's. */
+    val isOtherTimeZone: Boolean = false,
     /** A forecast load is in flight — show an inline spinner. */
     val refreshing: Boolean,
     /** Inline, dismissable error (friendly summary) — null when there's nothing wrong. */
@@ -147,11 +155,21 @@ class DashboardViewModel(
     private val forecastProvider: UvForecastProvider,
     private val locationProvider: LocationProvider,
     private val clock: Clock = Clock.System,
-    private val zone: TimeZone = TimeZone.currentSystemDefault(),
+    private val deviceZone: TimeZone = TimeZone.currentSystemDefault(),
     private val store: UserDataStore = UserDataStore.None,
+    private val placeSearch: PlaceSearch = PlaceSearch { emptyList() },
 ) : ViewModel() {
 
-    private val restored = store.load().forDay(todayStart())
+    private val stored = store.load()
+    private val chosenPlaceFlow = MutableStateFlow(stored.place)
+
+    /** Days and clock times follow the place being shown, so a far-away city gets its own "today". */
+    private val zone: TimeZone get() = chosenPlaceFlow.value?.timeZone ?: deviceZone
+
+    /** False while a hand-picked place is in use, so there's no reason to ask for the phone's location. */
+    val usesDeviceLocation: Boolean get() = chosenPlaceFlow.value == null
+
+    private val restored = stored.forDay(logDayStart())
 
     private val previewHourFlow = MutableStateFlow(wallClockHourOfDay(clock, zone))
     private val profileFlow = MutableStateFlow(restored.profile)
@@ -225,11 +243,15 @@ class DashboardViewModel(
 
     private fun todayStart(): Instant = clock.todayIn(zone).atStartOfDayIn(zone)
 
-    private fun currentUserData() = UserData(profileFlow.value, sessionsFlow.value, attenuationFlow.value)
+    /** The earlier of today here and today there, so looking at another time zone never deletes today's log. */
+    private fun logDayStart(): Instant = minOf(todayStart(), clock.todayIn(deviceZone).atStartOfDayIn(deviceZone))
+
+    private fun currentUserData() =
+        UserData(profileFlow.value, sessionsFlow.value, attenuationFlow.value, chosenPlaceFlow.value)
 
     private fun dropEarlierDays() {
         val current = currentUserData()
-        val today = current.forDay(todayStart())
+        val today = current.forDay(logDayStart())
         if (today != current) {
             showUserData(today)
             persist()
@@ -263,6 +285,8 @@ class DashboardViewModel(
             place = load.place,
             locationSource = load.source,
             mode = load.mode,
+            chosenPlace = chosenPlaceFlow.value,
+            isOtherTimeZone = zone.offsetAt(now) != deviceZone.offsetAt(now),
             refreshing = load.refreshing,
             error = load.error,
             errorDetail = load.errorDetail,
@@ -270,7 +294,7 @@ class DashboardViewModel(
     }
 
     /**
-     * (Re)load the live forecast: resolve a location (GPS → last-known → IP → timezone), fetch
+     * (Re)load the live forecast: resolve a location (chosen place, else GPS → last-known → IP → timezone), fetch
      * today's curve, and build the [UvDay]. A no-op in dev mode. Safe to call on launch, on Retry,
      * and after a location-permission grant (upgrades to GPS without restart).
      *
@@ -282,7 +306,7 @@ class DashboardViewModel(
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             loadStateFlow.value = loadStateFlow.value.copy(refreshing = true, error = null, errorDetail = null)
-            val resolved = locationProvider.resolve()
+            val resolved = chosenPlaceFlow.value?.resolved() ?: locationProvider.resolve()
             // Re-anchor the estimate to the resolved location so the city/curve reflect the best fix
             // we have even before (or without) the network forecast.
             if (resolved != null) {
@@ -326,9 +350,27 @@ class DashboardViewModel(
         }
     }
 
-    /** Synchronous opening estimate: clear-sky curve at the device-timezone city (no GPS/IP/network). */
+    /** Show [place] from now on, across restarts, until [useDeviceLocation]. */
+    fun choosePlace(place: Place) = switchPlace(place)
+
+    /** Go back to following the phone's location. */
+    fun useDeviceLocation() = switchPlace(null)
+
+    private fun switchPlace(place: Place?) {
+        chosenPlaceFlow.value = place
+        persist()
+        loadJob?.cancel()
+        loadStateFlow.value = initialEstimate()
+        refresh()
+    }
+
+    suspend fun searchPlaces(query: String): List<Place> = placeSearch.search(query)
+
+    private fun Place.resolved() = ResolvedLocation(point, LocationSource.Manual, name)
+
+    /** Synchronous opening estimate: clear-sky curve at the chosen or device-timezone city (no GPS/IP/network). */
     private fun initialEstimate(): LoadState {
-        val located = timezoneCentroid(zone.id, clock)
+        val located = chosenPlaceFlow.value?.resolved() ?: timezoneCentroid(zone.id, clock)
         return LoadState(
             day = UvDay.clearSkyEstimate(located.point, zone, clock),
             place = located.place,
@@ -360,7 +402,7 @@ class DashboardViewModel(
     fun goLive() {
         if (selectedScenarioIdFlow.value == null) return
         selectedScenarioIdFlow.value = null
-        showUserData(store.load().forDay(todayStart()))
+        showUserData(store.load().forDay(logDayStart()))
         previewHourFlow.value = wallClockHourOfDay(clock, zone)
         loadStateFlow.value = initialEstimate()
         refresh()

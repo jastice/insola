@@ -46,6 +46,7 @@ Add manual city/coordinate entry and support browsing forecasts across multiple 
 
 - **Type:** feature
 - **Done when:** Users can set a location without device location and view forecast data for multiple days.
+- **So far:** A city can be picked by name. Still open: entering coordinates and forecasts for several days.
 
 ### Re-enable and complete iOS support
 

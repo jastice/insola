@@ -39,9 +39,13 @@ policy with what is really stored, for how long and on what legal basis.
 >
 > We do this so that the app is useful without your exact location (Art. 6(1)(f) GDPR). [ipwho.is privacy policy](https://ipwhois.io/privacy)
 >
+> **If you pick a place yourself**
+>
+> You can search for a place instead of using your location. What you type goes to Open-Meteo, which sends back matching places and also sees your IP address. While a place you picked is in use, the app doesn't look up your location and gets the forecast for that place. We do this so that you can use the app for any place you like (Art. 6(1)(f) GDPR).
+>
 > **What stays on your phone**
 >
-> Your skin type, your sunscreen and the times you spent outdoors are used only on the phone, to work out burn time and vitamin D. The app sends them to no one. It saves them there so that they are still there when you reopen it. If you have Android's backup switched on, they are part of the backup in your Google account. Times and sunscreen from earlier days are deleted when you use the app on a later day. Your skin type stays until you change it, clear the app's data or uninstall the app.
+> Your skin type, your sunscreen and the times you spent outdoors are used only on the phone, to work out burn time and vitamin D. The app sends them to no one. It saves them there, along with a place you picked, so that they are still there when you reopen it. If you have Android's backup switched on, they are part of the backup in your Google account. Times and sunscreen from earlier days are deleted when you use the app on a later day. Your skin type and the place stay until you change them, clear the app's data or uninstall the app.
 >
 > **What may be added**
 >
@@ -95,9 +99,13 @@ policy with what is really stored, for how long and on what legal basis.
 >
 > Wir machen das, damit die App auch ohne deinen genauen Standort nützlich ist (Art. 6 Abs. 1 lit. f DSGVO). [Datenschutzerklärung von ipwho.is](https://ipwhois.io/privacy)
 >
+> **Wenn du selbst einen Ort wählst**
+>
+> Statt deinen Standort zu verwenden, kannst du einen Ort suchen. Was du eintippst, geht an Open-Meteo. Der Dienst schickt passende Orte zurück und sieht dabei auch deine IP-Adresse. Solange ein selbst gewählter Ort eingestellt ist, fragt die App deinen Standort nicht ab und holt die Vorhersage für diesen Ort. Wir machen das, damit du die App für jeden Ort nutzen kannst (Art. 6 Abs. 1 lit. f DSGVO).
+>
 > **Was auf deinem Handy bleibt**
 >
-> Dein Hauttyp, deine Sonnencreme und deine Zeiten im Freien werden nur auf dem Handy verwendet, um Sonnenbrandzeit und Vitamin D auszurechnen. Die App überträgt sie an niemanden. Sie speichert sie dort, damit sie beim nächsten Öffnen noch da sind. Wenn du Androids Sicherung eingeschaltet hast, gehören sie zur Sicherung in deinem Google-Konto. Zeiten und Sonnencreme von früheren Tagen löscht sie, sobald du sie an einem späteren Tag benutzt. Dein Hauttyp bleibt, bis du ihn änderst, die App-Daten löschst oder die App deinstallierst.
+> Dein Hauttyp, deine Sonnencreme und deine Zeiten im Freien werden nur auf dem Handy verwendet, um Sonnenbrandzeit und Vitamin D auszurechnen. Die App überträgt sie an niemanden. Sie speichert sie dort zusammen mit einem selbst gewählten Ort, damit sie beim nächsten Öffnen noch da sind. Wenn du Androids Sicherung eingeschaltet hast, gehören sie zur Sicherung in deinem Google-Konto. Zeiten und Sonnencreme von früheren Tagen löscht sie, sobald du sie an einem späteren Tag benutzt. Dein Hauttyp und der Ort bleiben, bis du sie änderst, die App-Daten löschst oder die App deinstallierst.
 >
 > **Was dazukommen kann**
 >

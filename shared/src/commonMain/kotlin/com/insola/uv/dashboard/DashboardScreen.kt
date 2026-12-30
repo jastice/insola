@@ -10,7 +10,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,7 +59,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -81,13 +81,15 @@ import kotlin.time.Duration.Companion.minutes
 
 /**
  * The dashboard, drawn on a full-bleed sky that follows the sun's height. [onSkyDarkChange] tells
- * the platform whether its system-bar icons need to be light.
+ * the platform whether its system-bar icons need to be light; [onUseDeviceLocation] lets it ask for the
+ * location permission first.
  */
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
     devMode: Boolean = false,
     onSkyDarkChange: (Boolean) -> Unit = {},
+    onUseDeviceLocation: () -> Unit = viewModel::useDeviceLocation,
     modifier: Modifier = Modifier,
 ) {
     // The dashboard always renders — load status is inline, never a blocking gate.
@@ -104,7 +106,7 @@ fun DashboardScreen(
                 modifier.fillMaxSize().background(sky.background).windowInsetsPadding(WindowInsets.safeDrawing),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                DashboardContent(ui, viewModel, devMode, Modifier.widthIn(max = 600.dp).fillMaxSize())
+                DashboardContent(ui, viewModel, devMode, onUseDeviceLocation, Modifier.widthIn(max = 600.dp).fillMaxSize())
             }
         }
     }
@@ -146,10 +148,12 @@ private fun DashboardContent(
     ui: DashboardUiState,
     viewModel: DashboardViewModel,
     devMode: Boolean,
+    onUseDeviceLocation: () -> Unit,
     modifier: Modifier,
 ) {
     val state = ui.dashboard
     var selectedTab by rememberSaveable { mutableStateOf(DashboardTab.Day) }
+    var showLocation by rememberSaveable { mutableStateOf(false) }
     var infoTopic by rememberSaveable { mutableStateOf<InfoTopic?>(null) }
     // Skin-tab "what-if" — a pure preview that stretches the sundial's burn ticks; it never
     // feeds the Day-tab integrals (those are driven only by applied, decaying patches). The SPF
@@ -180,6 +184,7 @@ private fun DashboardContent(
                                 scenarioName = viewModel.scenarios.firstOrNull { it.day == state.day }?.name,
                                 onRefresh = viewModel::refresh,
                                 onToggleOutside = viewModel::toggleOutside,
+                                onChangeLocation = { showLocation = true },
                                 onLongPress = { if (devMode) devToolsVisible = !devToolsVisible },
                             )
                         }
@@ -218,6 +223,15 @@ private fun DashboardContent(
         )
     }
 
+    if (showLocation) {
+        LocationSheet(
+            chosen = ui.chosenPlace,
+            search = viewModel::searchPlaces,
+            onChoose = viewModel::choosePlace,
+            onUseDeviceLocation = onUseDeviceLocation,
+            onDismiss = { showLocation = false },
+        )
+    }
     infoTopic?.let { topic ->
         ExplanationSheet(explain(topic, state, ui.mode, ui.locationSource), onDismiss = { infoTopic = null })
     }
@@ -249,13 +263,15 @@ private fun DevPanel(viewModel: DashboardViewModel) {
     }
 }
 
-/** Where the forecast is for, refresh, and the inside/outside switch. */
+/** Where the forecast is for (tap to change it), refresh, and the inside/outside switch. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DayHeader(
     ui: DashboardUiState,
     scenarioName: String?,
     onRefresh: () -> Unit,
     onToggleOutside: () -> Unit,
+    onChangeLocation: () -> Unit,
     onLongPress: () -> Unit,
 ) {
     val isFixture = ui.mode == DayMode.Fixture
@@ -267,14 +283,25 @@ private fun DayHeader(
     val subtitle = when {
         isFixture -> formatClock(ui.dashboard.nowHour)
         ui.refreshing -> "Updating…"
+        ui.isOtherTimeZone -> "${formatClock(ui.dashboard.nowHour)} there now"
         ui.mode == DayMode.LiveEstimate -> "Estimate, clear sky"
         ui.locationSource == LocationSource.Ip || ui.locationSource == LocationSource.Timezone -> "Approximate location"
         else -> null
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) }) {
+        Column(
+            Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .combinedClickable(
+                    onClickLabel = "Change location",
+                    onLongClick = onLongPress,
+                    onClick = { if (!isFixture) onChangeLocation() },
+                )
+                .padding(vertical = 4.dp),
+        ) {
             Text(
-                title,
+                if (isFixture) title else "$title ›",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,

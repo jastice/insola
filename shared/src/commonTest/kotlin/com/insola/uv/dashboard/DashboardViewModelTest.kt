@@ -11,6 +11,7 @@ import com.insola.uv.domain.UvForecast
 import com.insola.uv.domain.UvSample
 import com.insola.uv.location.LocationProvider
 import com.insola.uv.location.LocationSource
+import com.insola.uv.location.Place
 import com.insola.uv.location.ResolvedLocation
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CompletableDeferred
@@ -312,5 +313,39 @@ class DashboardViewModelTest {
         val nextDay = start()
         assertEquals(SkinSensitivity.I, nextDay.state().profile.phototype)
         assertEquals(emptyList(), nextDay.state().sessions)
+    }
+
+    @Test
+    fun chosenPlace_usesItsOwnDayAndClock_survivesRestart_andKeepsTodaysLog() = runVmTest {
+        // 16:00 on 2 July here (UTC) is 01:00 on 3 July in Tokyo.
+        val clock = MutableClock(Instant.parse("2026-07-02T16:00:00Z"))
+        val tokyo = Place("Tokyo", "Japan", GeoPoint(35.68, 139.69), "Asia/Tokyo")
+        var slot: String? = null
+        fun start() = DashboardViewModel(
+            FakeForecastProvider(clock, TimeZone.of("Asia/Tokyo")), FakeLocationProvider(point), clock, zone,
+            JsonUserDataStore(read = { slot }, write = { slot = it }),
+        ).also { createdViewModels += it; testScheduler.runCurrent() }
+
+        val vm = start()
+        vm.addSession(OutdoorSession(Instant.parse("2026-07-02T09:00:00Z"), Instant.parse("2026-07-02T09:30:00Z")))
+        vm.choosePlace(tokyo)
+        testScheduler.runCurrent()
+
+        listOf(vm, start()).forEach {
+            val state = it.uiState.value
+            assertEquals("Tokyo", state.place)
+            assertEquals(LocationSource.Manual, state.locationSource)
+            assertEquals(DayMode.LiveForecast, state.mode)
+            assertTrue(state.isOtherTimeZone)
+            assertEquals(Instant.parse("2026-07-02T15:00:00Z"), state.dashboard.day.dayStart)
+            assertEquals(1.0, state.dashboard.nowHour, 1e-6)
+            assertEquals(1, state.dashboard.sessions.size)
+        }
+
+        vm.useDeviceLocation()
+        testScheduler.runCurrent()
+        assertEquals("Berlin", vm.uiState.value.place)
+        assertEquals(false, vm.uiState.value.isOtherTimeZone)
+        assertTrue(start().usesDeviceLocation)
     }
 }

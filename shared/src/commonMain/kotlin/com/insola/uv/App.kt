@@ -11,8 +11,15 @@ import com.insola.uv.dashboard.DashboardViewModel
  *
  * [devMode] gates the hidden dev affordances (long-press scenario picker); it's typically the
  * platform's debug flag. [onSkyDarkChange] lets the platform match its system-bar icons to the sky.
+ * [onUseDeviceLocation] runs when the user switches back to the phone's location, so the platform can
+ * ask for permission before calling [DashboardViewModel.useDeviceLocation].
  */
 @Composable
-fun App(viewModel: DashboardViewModel, devMode: Boolean = false, onSkyDarkChange: (Boolean) -> Unit = {}) {
-    DashboardScreen(viewModel = viewModel, devMode = devMode, onSkyDarkChange = onSkyDarkChange)
+fun App(
+    viewModel: DashboardViewModel,
+    devMode: Boolean = false,
+    onSkyDarkChange: (Boolean) -> Unit = {},
+    onUseDeviceLocation: () -> Unit = viewModel::useDeviceLocation,
+) {
+    DashboardScreen(viewModel, devMode, onSkyDarkChange, onUseDeviceLocation)
 }

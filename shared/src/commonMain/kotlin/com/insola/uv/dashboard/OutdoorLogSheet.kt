@@ -212,4 +212,6 @@ internal fun TimeDialog(
     )
 }
 
-internal fun UvDay.clockAt(instant: Instant): String = formatClock(instantToHour(instant) ?: 0.0)
+/** Clock time on [this] day's clock. Wraps for entries just before it, seen from a place where it's already tomorrow. */
+internal fun UvDay.clockAt(instant: Instant): String =
+    formatClock(((instant - dayStart).inWholeMilliseconds / 3_600_000.0).mod(24.0))

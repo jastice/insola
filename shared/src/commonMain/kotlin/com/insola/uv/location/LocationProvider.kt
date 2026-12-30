@@ -11,8 +11,11 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.offsetIn
 import kotlinx.serialization.Serializable
 
-/** Where a [ResolvedLocation] came from, best (most precise) first. Drives the UI source notice. */
-enum class LocationSource { Gps, LastKnown, Ip, Timezone }
+/**
+ * Where a [ResolvedLocation] came from. [Manual] is a [Place] the user picked; the rest are automatic,
+ * most precise first. Drives the UI source notice.
+ */
+enum class LocationSource { Manual, Gps, LastKnown, Ip, Timezone }
 
 /**
  * A best-effort location plus the [source] that produced it and, when available, a human-readable

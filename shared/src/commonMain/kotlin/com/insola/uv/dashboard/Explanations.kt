@@ -31,6 +31,7 @@ internal fun explain(topic: InfoTopic, state: DashboardState, mode: DayMode, sou
                 state.sunsetHour?.let { "Sunset: ${formatClock(it)}" },
                 when (source) {
                     LocationSource.Gps, null -> null
+                    LocationSource.Manual -> "Location: picked by you"
                     LocationSource.LastKnown -> "Location: the last one your phone knew"
                     LocationSource.Ip -> "Location: approximate, from your internet connection"
                     LocationSource.Timezone -> "Location: approximate, from your time zone"
