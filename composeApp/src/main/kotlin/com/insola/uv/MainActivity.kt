@@ -2,8 +2,11 @@ package com.insola.uv
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -11,6 +14,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.insola.uv.dashboard.DashboardViewModel
 import com.insola.uv.data.OpenMeteoUvForecastProvider
+import com.insola.uv.data.preferencesUserDataStore
 import com.insola.uv.location.AndroidReverseGeocoder
 import com.insola.uv.location.ChainedLocationProvider
 import com.insola.uv.location.DeviceLocationProvider
@@ -46,6 +50,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var darkSky = false
+
     private lateinit var viewModel: DashboardViewModel
 
     // Registered before onCreate completes. The chain already shows an IP/timezone fallback without
@@ -80,7 +86,26 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        setContent { App(viewModel = viewModel, devMode = BuildConfig.DEBUG) }
+        setContent {
+            App(viewModel = viewModel, devMode = BuildConfig.DEBUG, onSkyDarkChange = ::matchSystemBars)
+        }
+    }
+
+    /** The in-app sky, not the system dark mode, decides whether the bar icons must be light. */
+    private fun matchSystemBars(darkSky: Boolean) {
+        this.darkSky = darkSky
+        val style = if (darkSky) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+    }
+
+    // A handled configuration change (font size, system dark mode) resets the bar icons to the theme's.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        window.decorView.post { matchSystemBars(darkSky) }
     }
 
     override fun onDestroy() {
@@ -100,6 +125,10 @@ class MainActivity : ComponentActivity() {
     ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            DashboardViewModel(forecastProvider, locationProvider) as T
+            DashboardViewModel(
+                forecastProvider,
+                locationProvider,
+                store = preferencesUserDataStore(this@MainActivity),
+            ) as T
     }
 }

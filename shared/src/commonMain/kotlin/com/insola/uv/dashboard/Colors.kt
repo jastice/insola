@@ -23,11 +23,11 @@ internal val UvBandStops: List<Pair<Double, Color>> = listOf(
 )
 
 internal val OutdoorGreen = Color(0xFF34A853)
-internal val IndoorGray = Color(0xFF9E9E9E)
 
 // Sunscreen "shield" accent — the SPF what-if overlay on the Skin-tab sundial. A cool blue
 // reads as protection and stays distinct from the green→red burn gradient underneath it.
 internal val ShieldBlue = Color(0xFF1E88E5)
+internal val ShieldBlueOnDark = Color(0xFF6BB8FF)
 
 // Vitamin-D bucket colors. Trace = neutral gray, Low = amber building, Adequate = healthy green,
 // Sufficient = saturated deep green.
@@ -39,6 +39,15 @@ internal val VitDSufficient = Color(0xFF2E7D32)
 /** UV-index band color, matching the WHO/EPA scale. */
 internal fun uvBandColor(uv: Double): Color =
     UvBandStops.lastOrNull { uv >= it.first }?.second ?: UvBandStops.first().second
+
+/** Everyday name of the WHO/EPA band. */
+internal fun uvBandLabel(uv: Double): String = when {
+    uv < 3.0 -> "Low"
+    uv < 6.0 -> "Moderate"
+    uv < 8.0 -> "High"
+    uv < 11.0 -> "Very high"
+    else -> "Extreme"
+}
 
 /** Visual color for each [BurnTier] band, sharing the UV-index palette. */
 internal fun BurnTier.color(): Color = when (this) {

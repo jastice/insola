@@ -1,7 +1,10 @@
 package com.insola.uv.dashboard
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,11 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -33,13 +32,20 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.insola.uv.domain.Spf
 import com.insola.uv.dose.BurnTier
@@ -75,19 +81,18 @@ private const val GRADIENT_SEGMENTS = 180
  *   - **Outer (burn)** — 180° = 6 h. Smooth gradient through [BurnTier] colors, anchored at
  *     the same MED-fraction stops the Day-tab burn bar uses (½, 1, 2, 4 MED). Ticks at the
  *     "Reddening" (1 MED) and "Sunburn" (2 MED) lines plus the 6h endpoint, labels rendered
- *     *outside* the arc. Names match the Day-tab burn-time chips.
+ *     *outside* the ring. Names match the Day-tab burn-time chips.
  *
  *   - **Inner (vit-D)** — 180° = 30 min. Smooth gradient grey → amber → mid-green →
  *     deep-green positioned at ¼ / ½ / 1 SDD. Ticks named after the matching Day-tab
- *     vit-D buckets ("Low" / "Adequate" / "Sufficient") plus the 30m endpoint, labels rendered
- *     *inside* the arc.
+ *     vit-D buckets ("Low" / "Adequate" / "Sufficient") listed *inside* the ring.
  *
  * Both scales are fixed so visual comparison across scenarios stays honest. Move the
  * phototype or acclimatization pickers and the tick positions slide live; the arc lengths
  * never change.
  *
- * **UV slider.** [previewUv] picks the UV index the whole card is evaluated at — the dials and
- * captions recompute live via [SkinSummary.atUvLevel]. It defaults to the day's peak (the
+ * **UV slider.** [previewUv] picks the UV index the whole tile is evaluated at — the dials and
+ * caption recompute live via [SkinSummary.atUvLevel]. It defaults to the day's peak (the
  * [summary] as computed) and the "Peak" button snaps back to it.
  *
  * **SPF what-if.** The dial is drawn for *bare* skin. Picking a [previewSpf] above `Bare`
@@ -102,39 +107,34 @@ internal fun SkinSummaryChart(
     onPreviewSpfChange: (Spf) -> Unit,
     previewUv: Float,
     onPreviewUvChange: (Float) -> Unit,
+    onInfo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val peakUv = summary.peakUv
     val display = summary.atUvLevel(previewUv.toDouble())
-    Card(elevation = CardDefaults.cardElevation(2.dp), modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text("Time outside at UV ${formatNumber(previewUv.toDouble(), 1)}", style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                "MED ${formatNumber(display.effectiveMedUvIndexHours, 1)} UV-idx·h",
-                style = MaterialTheme.typography.bodySmall,
-            )
-
-            if (peakUv <= 0.0) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "No daytime UV in this scenario — neither burn nor vitamin-D apply.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                return@Column
-            }
-
-            Spacer(Modifier.height(4.dp))
-            UvLevelSlider(value = previewUv, peakUv = peakUv, onChange = onPreviewUvChange)
-            Spacer(Modifier.height(8.dp))
-            PreviewSpfChips(previewSpf, onPreviewSpfChange)
-            Spacer(Modifier.height(12.dp))
-            ConcentricSundial(display, previewSpf)
-            Spacer(Modifier.height(10.dp))
-            SpfEffectCaption(display, previewSpf)
+    Tile("Time in the sun at UV ${formatNumber(previewUv.toDouble(), 1)}", onInfo, modifier) {
+        if (summary.peakUv <= 0.0) {
+            Text("The sun is too weak today to burn or to make vitamin D.", style = MaterialTheme.typography.bodyMedium)
+            return@Tile
         }
+        UvLevelSlider(value = previewUv, peakUv = summary.peakUv, onChange = onPreviewUvChange)
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("SPF", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 12.dp))
+            SlidingSelector(
+                options = PreviewSpfChoices.map { if (it == Spf.Off) "None" else it.factor.toString() },
+                selectedIndex = PreviewSpfChoices.indexOf(previewSpf),
+                onSelect = { onPreviewSpfChange(PreviewSpfChoices[it]) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        ConcentricSundial(display, previewSpf)
+        Spacer(Modifier.height(12.dp))
+        Text(sunTimeCaption(display, previewSpf), style = MaterialTheme.typography.bodyMedium)
     }
 }
+
+private val PreviewSpfChoices = listOf(Spf.Off, Spf.Spf15, Spf.Spf30, Spf.Spf50)
 
 /**
  * UV-index slider spanning 0 to [MAX_REALISTIC_UV]. The track is painted with the app's WHO/EPA
@@ -150,6 +150,7 @@ private fun UvLevelSlider(value: Float, peakUv: Double, onChange: (Float) -> Uni
             onValueChange = onChange,
             valueRange = 0f..MAX_REALISTIC_UV,
             modifier = Modifier.weight(1f),
+            thumb = { Box(Modifier.size(24.dp).background(Color.White, CircleShape).border(2.dp, LocalSkyPalette.current.content, CircleShape)) },
             track = { UvGradientTrack() },
         )
         TextButton(onClick = { onChange(peakUv.toFloat()) }) {
@@ -178,34 +179,6 @@ private fun UvGradientTrack() {
     }
 }
 
-/** Bare / 15 / 30 / 50 selector driving the burn-arc what-if overlay. */
-@Composable
-private fun PreviewSpfChips(selected: Spf, onSelect: (Spf) -> Unit) {
-    val accent = MaterialTheme.colorScheme.onSurface
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text("SPF", style = MaterialTheme.typography.labelLarge)
-        listOf(Spf.Off, Spf.Spf15, Spf.Spf30, Spf.Spf50).forEach { spf ->
-            val isSelected = spf == selected
-            FilterChip(
-                selected = isSelected,
-                onClick = { onSelect(spf) },
-                label = { Text(if (spf == Spf.Off) "Bare" else spf.factor.toString()) },
-                border = FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = isSelected,
-                    borderColor = Color.Transparent,
-                    selectedBorderColor = accent,
-                    borderWidth = 0.dp,
-                    selectedBorderWidth = 1.5.dp,
-                ),
-            )
-        }
-    }
-}
-
 private data class ArcTick(val minutes: Double, val label: String, val showMinutes: Boolean = true)
 
 /** Spoken summary of the sundial's key boundaries for accessibility services. */
@@ -218,9 +191,13 @@ private fun sundialDescription(summary: SkinSummary): String {
 
 @Composable
 private fun ConcentricSundial(summary: SkinSummary, previewSpf: Spf) {
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val labelStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, color = onSurface)
-    val shieldLabelStyle = labelStyle.copy(color = ShieldBlue)
+    val sky = LocalSkyPalette.current
+    val onSurface = sky.content
+    val shield = if (sky.isDark) ShieldBlueOnDark else ShieldBlue
+    // The dial can't grow with the text size, so its labels only follow it part of the way.
+    val labelSize = 10.sp * minOf(1f, 1.15f / LocalDensity.current.fontScale)
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(fontSize = labelSize, color = onSurface)
+    val shieldLabelStyle = labelStyle.copy(fontWeight = FontWeight.Bold)
     val textMeasurer = rememberTextMeasurer()
 
     val burnStops = burnStops(summary)
@@ -237,7 +214,7 @@ private fun ConcentricSundial(summary: SkinSummary, previewSpf: Spf) {
         ?.let { listOf(ArcTick(it, "SPF ${previewSpf.factor}")) }
         .orEmpty()
 
-    Box(Modifier.fillMaxWidth().aspectRatio(1.7f)) {
+    Box(Modifier.fillMaxWidth().aspectRatio(2f)) {
         Canvas(
             Modifier.fillMaxSize().semantics {
                 contentDescription = sundialDescription(summary)
@@ -247,8 +224,10 @@ private fun ConcentricSundial(summary: SkinSummary, previewSpf: Spf) {
             val vitDStroke = VitDStroke.toPx()
             val labelGap = LabelGap.toPx()
             val outerLabelBand = 26.dp.toPx()
+            // Room beside the ring for the widest label ("Reddening").
+            val sideLabelBand = labelGap + burnStroke / 2f + textMeasurer.measure("Reddening", labelStyle).size.width
             val outerRadius = minOf(
-                size.width / 2f - outerLabelBand,
+                size.width / 2f - sideLabelBand,
                 size.height - outerLabelBand - burnStroke / 2f,
             )
             val center = Offset(size.width / 2f, size.height - burnStroke / 2f - 2.dp.toPx())
@@ -270,54 +249,19 @@ private fun ConcentricSundial(summary: SkinSummary, previewSpf: Spf) {
                     fromMinutes = bareReddening,
                     toMinutes = protReddening,
                     axisMax = BURN_DIAL_MINUTES,
-                    color = ShieldBlue.copy(alpha = 0.40f),
+                    color = shield.copy(alpha = 0.55f),
                 )
             }
 
             drawTicks(center, outerRadius, burnStroke, burnTicks, BURN_DIAL_MINUTES, onSurface)
             drawTicks(center, vitDOuter, vitDStroke, vitDTicks, VITD_DIAL_MINUTES, onSurface)
             if (protTicks.isNotEmpty()) {
-                drawTicks(center, outerRadius, burnStroke, protTicks, BURN_DIAL_MINUTES, ShieldBlue)
+                drawTicks(center, outerRadius, burnStroke, protTicks, BURN_DIAL_MINUTES, shield)
             }
 
-            drawLabels(
-                center = center,
-                arcRadius = outerRadius,
-                stroke = burnStroke,
-                labelGap = labelGap,
-                ticks = burnTicks,
-                axisMax = BURN_DIAL_MINUTES,
-                style = labelStyle,
-                measurer = textMeasurer,
-                canvasWidth = size.width,
-                anchorOutside = true,
-            )
-            drawLabels(
-                center = center,
-                arcRadius = vitDOuter,
-                stroke = vitDStroke,
-                labelGap = labelGap,
-                ticks = vitDTicks,
-                axisMax = VITD_DIAL_MINUTES,
-                style = labelStyle,
-                measurer = textMeasurer,
-                canvasWidth = size.width,
-                anchorOutside = false,
-            )
-            if (protTicks.isNotEmpty()) {
-                drawLabels(
-                    center = center,
-                    arcRadius = outerRadius,
-                    stroke = burnStroke,
-                    labelGap = labelGap,
-                    ticks = protTicks,
-                    axisMax = BURN_DIAL_MINUTES,
-                    style = shieldLabelStyle,
-                    measurer = textMeasurer,
-                    canvasWidth = size.width,
-                    anchorOutside = true,
-                )
-            }
+            val outerLabels = burnTicks.map { it to labelStyle } + protTicks.map { it to shieldLabelStyle }
+            drawOuterLabels(center, outerRadius + burnStroke / 2f + labelGap, outerLabels, textMeasurer)
+            drawInnerLabels(center, vitDTicks, labelStyle, textMeasurer)
         }
     }
 }
@@ -453,6 +397,9 @@ private fun DrawScope.drawGradientArc(
             style = Stroke(width = stroke, cap = StrokeCap.Butt),
         )
     }
+    // Round the two ends; the slices themselves must stay butt-capped to blend.
+    drawCircle(colorAtStop(stops, 0f), stroke / 2f, Offset(center.x - radius, center.y))
+    drawCircle(colorAtStop(stops, 1f), stroke / 2f, Offset(center.x + radius, center.y))
 }
 
 private fun colorAtStop(stops: List<Pair<Float, Color>>, frac: Float): Color {
@@ -491,51 +438,52 @@ private fun DrawScope.drawTicks(
 }
 
 /**
- * Place each tick's label at a radius offset from the arc.
- *
- *   - [anchorOutside] = true: label sits just outside the arc with its inside edge on the
- *     anchor. For the top half (sin ∈ [-1,0]):
- *       cos=+1 → topLeft.x = anchorX        (left edge at anchor, label to the east)
- *       cos= 0 → topLeft.x = anchorX − w/2  (horizontally centered, label above)
- *       cos=-1 → topLeft.x = anchorX − w    (right edge at anchor, label to the west)
- *       sin= 0 → topLeft.y = anchorY − h/2
- *       sin=-1 → topLeft.y = anchorY − h    (bottom edge at anchor, label above)
- *   - [anchorOutside] = false: label sits *inside* the arc with its outside edge on the
- *     anchor (radially flipped — shifts are inverted).
+ * Burn-ring labels, name over time, placed just outside the ring. Ticks that sit close together
+ * would overlap, so on each side labels are placed bottom-up and pushed above the previous one.
  */
-private fun DrawScope.drawLabels(
+private fun DrawScope.drawOuterLabels(
     center: Offset,
-    arcRadius: Float,
-    stroke: Float,
-    labelGap: Float,
+    labelRadius: Float,
+    ticks: List<Pair<ArcTick, TextStyle>>,
+    measurer: TextMeasurer,
+) {
+    ticks
+        .map { (tick, style) -> Triple(arcCosSin(tick.minutes, BURN_DIAL_MINUTES), tick, style) }
+        .sortedByDescending { (cosSin) -> cosSin.second }
+        .groupBy { (cosSin) -> cosSin.first < 0f }
+        .values
+        .forEach { side ->
+            side.fold(Float.POSITIVE_INFINITY) { ceiling, (cosSin, tick, style) ->
+                val (c, s) = cosSin
+                val text = if (tick.showMinutes) "${tick.label}\n${formatMinutes(tick.minutes)}" else tick.label
+                val align = if (c < 0f) TextAlign.End else TextAlign.Start
+                val layout = measurer.measure(text, style.copy(textAlign = align, lineHeight = 1.2.em))
+                val (w, h) = layout.size.width.toFloat() to layout.size.height.toFloat()
+                val left = (center.x + c * labelRadius - w * (1f - c) / 2f).coerceIn(0f, (size.width - w).coerceAtLeast(0f))
+                val top = minOf(center.y + s * labelRadius - h * (1f - s) / 2f, ceiling - h)
+                drawText(layout, topLeft = Offset(left, top))
+                top
+            }
+        }
+}
+
+/** Vitamin-D levels as a short list inside the inner ring, where they can't collide with its ticks. */
+private fun DrawScope.drawInnerLabels(
+    center: Offset,
     ticks: List<ArcTick>,
-    axisMax: Double,
     style: TextStyle,
     measurer: TextMeasurer,
-    canvasWidth: Float,
-    anchorOutside: Boolean,
 ) {
-    val labelRadius = if (anchorOutside) {
-        arcRadius + stroke / 2f + labelGap
-    } else {
-        arcRadius - stroke / 2f - labelGap
-    }
-    ticks.forEach { tick ->
-        val (c, s) = arcCosSin(tick.minutes, axisMax)
-        val text = if (tick.showMinutes) "${tick.label} · ${formatMinutes(tick.minutes)}" else tick.label
-        val layout = measurer.measure(text, style = style)
-        val anchorX = center.x + c * labelRadius
-        val anchorY = center.y + s * labelRadius
-        val (offsetX, offsetY) = if (anchorOutside) {
-            -layout.size.width * (1f - c) / 2f to -layout.size.height * (1f - s) / 2f
-        } else {
-            -layout.size.width * (1f + c) / 2f to -layout.size.height * (1f + s) / 2f
-        }
-        val left = (anchorX + offsetX)
-            .coerceIn(0f, (canvasWidth - layout.size.width).coerceAtLeast(0f))
-        val top = anchorY + offsetY
-        drawText(layout, topLeft = Offset(left, top))
-    }
+    val levels = ticks.filter { it.showMinutes }.map { "${it.label} ${formatMinutes(it.minutes)}" }
+        .ifEmpty { listOf("over 30m") }
+    val layout = measurer.measure(
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Vitamin D") }
+            levels.forEach { append("\n$it") }
+        },
+        style.copy(textAlign = TextAlign.Center, lineHeight = 1.3.em),
+    )
+    drawText(layout, topLeft = Offset(center.x - layout.size.width / 2f, center.y - layout.size.height + 6.dp.toPx()))
 }
 
 private fun arcCosSin(minutes: Double, axisMax: Double): Pair<Float, Float> {
@@ -544,49 +492,19 @@ private fun arcCosSin(minutes: Double, axisMax: Double): Pair<Float, Float> {
     return cos(theta).toFloat() to sin(theta).toFloat()
 }
 
-/**
- * Caption under the dial. For `Bare` it's the usual safe-sun-window line; for an SPF preview it
- * spells out the decay-aware burn-time gain and warns the payoff is well under the label number.
- */
-@Composable
-private fun SpfEffectCaption(summary: SkinSummary, previewSpf: Spf) {
-    if (previewSpf == Spf.Off) {
-        SafeWindowCaption(summary)
-        return
-    }
-    val style = MaterialTheme.typography.bodySmall
-    val bare = summary.minutesToFirstReddening
+/** One plain sentence under the dial: what the chosen UV level and sunscreen mean for this skin. */
+internal fun sunTimeCaption(summary: SkinSummary, previewSpf: Spf): String {
+    val bare = summary.minutesToFirstReddening ?: return "You won't burn at this UV level."
+    val vitD = summary.minutesToAdequateVitD
     val protected = summary.protectedMinutesToBurn(previewSpf, 1.0)
-    val protectedSunburn = summary.protectedMinutesToBurn(previewSpf, 2.0)
-    val text = if (bare == null || protected == null) {
-        "Burn is never reached at this peak UV — SPF makes no difference here."
-    } else {
-        val sunburnPart = protectedSunburn?.let { ", sunburn at ${formatMinutes(it)}" }.orEmpty()
-        "SPF ${previewSpf.factor}, freshly applied: first reddening ${formatMinutes(bare)} → " +
-            "${formatMinutes(protected)}$sunburnPart. Protection fades as you wear it, so the gain " +
-            "is well under ×${previewSpf.factor} — reapply to keep it up."
+    return when {
+        previewSpf != Spf.Off && protected != null ->
+            "With SPF ${previewSpf.factor}, your skin starts to redden after about ${formatMinutes(protected)} " +
+                "instead of ${formatMinutes(bare)}."
+        vitD != null && vitD < bare ->
+            "About ${formatMinutes(vitD)} is enough for vitamin D. Your skin starts to redden after about ${formatMinutes(bare)}."
+        else -> "Your skin starts to redden after about ${formatMinutes(bare)}."
     }
-    Text(text, style = style)
-}
-
-@Composable
-private fun SafeWindowCaption(summary: SkinSummary) {
-    val style = MaterialTheme.typography.bodySmall
-    val tAdequate = summary.minutesToAdequateVitD
-    val tFirst = summary.minutesToFirstReddening
-    val text = when {
-        tAdequate == null || tFirst == null ->
-            "Either vitamin D or burn never reached at this peak UV."
-        tAdequate >= tFirst ->
-            "Vitamin D and first reddening land at roughly the same time " +
-                "(${formatMinutes(tAdequate)} vs ${formatMinutes(tFirst)}). No safe sun window today."
-        else -> {
-            val window = tFirst - tAdequate
-            "Safe sun window ≈ ${formatMinutes(window)} " +
-                "(Sufficient at ${formatMinutes(tAdequate)} → first reddening at ${formatMinutes(tFirst)})."
-        }
-    }
-    Text(text, style = style)
 }
 
 private fun formatMinutes(min: Double): String {

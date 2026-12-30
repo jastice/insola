@@ -13,7 +13,8 @@ On launch it resolves the device location, fetches today's hourly UV forecast (O
 - Play Services Fused location (Android), with an IP-geo / timezone fallback chain
 - JDK 17 toolchain
 - DI: manual constructor injection (add Koin when wiring grows)
-- Persistence / navigation / offline caching: not wired yet
+- Persistence: skin type, tan, today's outdoor log and sunscreen (`data/UserDataStore.kt`)
+- Navigation / offline caching: not wired yet
 
 ## Layout
 

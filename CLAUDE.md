@@ -28,10 +28,12 @@ Two-module Kotlin Multiplatform + Compose Multiplatform project:
 **Note:** the Android app module's only source set is `composeApp/src/main/` — add Android-only code there.
 
 **Live vs. dev mode.** The dashboard is driven by a neutral day-model, `domain/UvDay.kt` (location + local-midnight `dayStart` + 25 hourly UV samples + hour↔instant helpers). Both sources produce one:
-- **Live** (default): the dashboard opens **immediately** on a network-free clear-sky **estimate** (`UvDay.clearSkyEstimate`, synthesized from solar geometry at the device-timezone city), then upgrades in place to the real Open-Meteo forecast once it loads. "Now" tracks the real wall clock (`DashboardViewModel` ticks ~1/min); the curve scrubber is a **preview-only** marker decoupled from now. There is **no blocking load screen** — loading and any fetch error surface as an inline status row (small spinner / "Retry"); a failed fetch just leaves the estimate on screen (`DayMode.LiveEstimate`).
+- **Live** (default): the dashboard opens **immediately** on a network-free clear-sky **estimate** (`UvDay.clearSkyEstimate`, synthesized from solar geometry at the device-timezone city), then upgrades in place to the real Open-Meteo forecast once it loads. "Now" tracks the real wall clock (`DashboardViewModel` ticks ~1/min); touching the curve shows a **preview-only** time/UV bubble that disappears on release. There is **no blocking load screen** — loading and any fetch error surface as an inline status row (small spinner / "Retry"); a failed fetch just leaves the estimate on screen (`DayMode.LiveEstimate`).
 - **Dev**: synthetic `dev/Fixtures.kt` scenarios (`DayMode.Fixture`), with scrubber-as-now. Reached only via a hidden long-press on the card header (debug builds, `devMode`), which reveals a scenario picker + a "Live forecast" chip.
 
 `DashboardCompute.compute(day, now, previewHour, …)` is the pure pipeline all modes share; a `compute(day, hour, …)` overload gives scrubber-as-now for tests. `DashboardViewModel` exposes a single always-renderable `DashboardUiState` (dashboard + `DayMode` + inline `refreshing`/`error`).
+
+**Look.** `dashboard/SkyTheme.kt` maps solar elevation to a full-screen gradient plus text/tile colors (contrast ≥ 4.5:1 is tested at every elevation); shared pieces (tiles, sliding selectors, bars, sheets) are in `AtmosphereComponents.kt`. Tiles stay free of jargon: exact figures belong in `Explanations.kt`, shown on tap.
 
 **Networking** (`data/OpenMeteoUvForecastProvider.kt`): Ktor + kotlinx-serialization against Open-Meteo's keyless Air-Quality API (HTTPS). The `OkHttp` engine + `HttpClient` are built in `MainActivity` (manual DI) and injected down.
 
@@ -41,7 +43,7 @@ Two-module Kotlin Multiplatform + Compose Multiplatform project:
 
 - Package root: `com.insola.uv` (shared namespace `com.insola.uv.shared`, app id `com.insola.uv`).
 - DI is manual — constructor injection from `MainActivity` → `App()` → `DashboardViewModel` (the location stack needs an Activity `Context`). Introduce Koin only if the wiring grows materially.
-- Networking is wired (Ktor + kotlinx-serialization → Open-Meteo). Persistence and navigation are **not** — see README "Next steps" before adding (Navigation Compose Multiplatform, SQLDelight/Room). Offline caching is not yet built either.
+- Networking is wired (Ktor + kotlinx-serialization → Open-Meteo). User entries (skin type, tan, today's log and sunscreen) persist as JSON via `data/UserDataStore.kt` (SharedPreferences on Android); dev fixtures never write to it. Navigation and offline forecast caching are **not** built — see README "Next steps" before adding. Changing what is stored means updating `plans/privacy_policy_draft.md`.
 - Versions are centralized in `gradle/libs.versions.toml`; reference via `libs.*` accessors rather than hardcoding.
 - **Prefer a functional style when reasonable.** Favor expressions over statements, immutable values over `var`, and Kotlin's collection operators (`map`, `filter`, `fold`, `sumOf`, `zipWithNext`, `runningFold`, etc.) over index-based `for` loops with mutable accumulators. Extract per-element logic into pure helpers so the top-level shape reads as a pipeline. Drop down to imperative loops only when the functional version is materially less clear, allocates unacceptably on a hot path, or needs early termination that doesn't fit `takeWhile`/`firstOrNull`.
 

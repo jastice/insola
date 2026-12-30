@@ -1,47 +1,61 @@
 package com.insola.uv.dashboard
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.insola.uv.domain.OutdoorSession
 import com.insola.uv.domain.UvDay
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.max
 
-private val ChartLeftPad = 30.dp
-private val ChartHeight = 160.dp
-private val TimelineHeight = 14.dp
+private val ChartLeftPad = 20.dp
+private val PlotHeight = 132.dp
+private val StripGap = 10.dp
+private val StripHeight = 10.dp
+private val AxisLabelHeight = 22.dp
 
-/** Shared horizontal-axis mapping for the chart and the timeline strip. */
+/** Headroom above the day's peak, as a multiple of it. */
+private const val PEAK_HEADROOM = 1.06
+
+/** Shared horizontal-axis mapping for drawing and touch. */
 private class ChartCoords(val leftPad: Float, val totalWidth: Float) {
     val plotWidth: Float get() = (totalWidth - leftPad).coerceAtLeast(1f)
     fun hourToX(hour: Double): Float =
@@ -51,208 +65,214 @@ private class ChartCoords(val leftPad: Float, val totalWidth: Float) {
 }
 
 /**
- * Tap-or-drag-to-scrub gesture, shared by the chart and timeline. Taps jump the marker; only
- * *horizontal* drags scrub — vertical drags pass through untouched so the enclosing list can
- * scroll from a touch that starts on the chart.
+ * Touch-to-peek gesture: [onPreview] follows the finger and gets null on release. [onScrub] fires
+ * only for a tap or a *horizontal* drag; vertical drags pass through so the enclosing list scrolls.
  */
-private fun Modifier.scrubHour(onHourChange: (Double) -> Unit): Modifier = this
-    .pointerInput(onHourChange) {
+private fun Modifier.scrubHour(onPreview: (Double?) -> Unit, onScrub: (Double) -> Unit): Modifier =
+    pointerInput(onPreview, onScrub) {
         val leftPad = ChartLeftPad.toPx()
-        detectTapGestures { offset ->
-            onHourChange(ChartCoords(leftPad, size.width.toFloat()).xToHour(offset.x))
-        }
-    }
-    .pointerInput(onHourChange) {
-        val leftPad = ChartLeftPad.toPx()
-        detectHorizontalDragGestures { change, _ ->
-            onHourChange(ChartCoords(leftPad, size.width.toFloat()).xToHour(change.position.x))
-            change.consume()
+        fun hourAt(x: Float) = ChartCoords(leftPad, size.width.toFloat()).xToHour(x)
+        awaitEachGesture {
+            try {
+                val down = awaitFirstDown()
+                onPreview(hourAt(down.position.x))
+                val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                if (drag == null) {
+                    val released = currentEvent.changes.firstOrNull { it.id == down.id }
+                    if (released != null && released.changedToUp()) onScrub(hourAt(released.position.x))
+                } else {
+                    fun moveTo(x: Float) = hourAt(x).let { onPreview(it); onScrub(it) }
+                    moveTo(drag.position.x)
+                    horizontalDrag(drag.id) { change ->
+                        moveTo(change.position.x)
+                        change.consume()
+                    }
+                }
+            } finally {
+                onPreview(null)
+            }
         }
     }
 
+/** Morphs between day curves (estimate → live forecast) instead of jumping. */
+@Composable
+private fun animatedCurve(target: List<Double>): List<Double> {
+    var from by remember { mutableStateOf(target) }
+    var to by remember { mutableStateOf(target) }
+    val progress = remember { Animatable(1f) }
+    fun current() = from.zip(to) { a, b -> a + (b - a) * progress.value }
+    LaunchedEffect(target) {
+        if (target == to) return@LaunchedEffect
+        from = current()
+        to = target
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(durationMillis = 700, easing = FastOutSlowInEasing))
+    }
+    return current()
+}
+
 /**
- * 24-hour UV projection + outdoor timeline + interactive time scrubber.
+ * The day's UV curve with the outdoor timeline beneath it, drawn straight onto the sky.
  *
- * - Filled UV curve colored by a smooth vertical gradient anchored at the WHO UV-index
- *   thresholds (green 0, yellow 3, orange 6, red 8, purple 11).
- * - Y-axis ticks at the band breakpoints.
- * - Inline overlay shows the UV value + solar elevation at the current ([nowHour]) moment.
- * - Two markers: a **solid** line at [nowHour] (the real wall clock, with a dot at [currentUv])
- *   and a **dashed** line at [previewHour] (the draggable scrubber preview).
- * - Bottom timeline strip: gray indoor, green outdoor — open sessions run out to [nowHour].
- * - Tap or drag the chart or strip to set [previewHour] via [onHourChange].
+ * - Smooth curve colored by a vertical gradient anchored at the WHO UV-index thresholds.
+ * - Solid marker at [nowHour]. Touching or dragging shows a second, dotted marker with a
+ *   "time · UV" bubble that disappears on release.
+ * - Outdoor sessions are green, on both the plot and the strip; open ones run out to [nowHour].
+ * - [onScrub] reports the touched hour; live mode ignores it, dev fixtures use it as "now".
  */
 @Composable
-fun UvCurveChart(
+internal fun UvCurveChart(
     day: UvDay,
-    previewHour: Double,
     nowHour: Double,
     currentUv: Double,
-    solarElevationDeg: Double,
     sunriseHour: Double?,
     sunsetHour: Double?,
     sessions: List<OutdoorSession>,
-    onHourChange: (Double) -> Unit,
+    onScrub: (Double) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val hourlyUv = day.hourlyUv
-    val peakUv = max(1.0, hourlyUv.max())
-    val yMax = ceil(peakUv).coerceAtLeast(1.0)
-    val gradient = remember(yMax) { buildUvGradient(yMax) }
-    val nowColor = MaterialTheme.colorScheme.onSurface
-    val axisColor = MaterialTheme.colorScheme.outlineVariant
-    val tickColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val tickStyle = MaterialTheme.typography.labelSmall.copy(color = tickColor)
-    val sessionBandColor = OutdoorGreen.copy(alpha = 0.14f)
-    val nightShade = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val sky = LocalSkyPalette.current
+    val curve = animatedCurve(day.hourlyUv)
+    val tangents = remember(curve) { monotoneTangents(curve) }
+    val yMax = max(1.0, curve.max() * PEAK_HEADROOM)
+    val gradient = remember(yMax) { uvGradientStops(yMax) }
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = sky.secondary)
+    val bubbleStyle = MaterialTheme.typography.labelLarge.copy(color = sky.sheet, fontWeight = FontWeight.SemiBold)
     val textMeasurer = rememberTextMeasurer()
-    val ticks = remember(yMax) { uvTicks(yMax) }
+    var previewHour by remember { mutableStateOf<Double?>(null) }
+    val setPreview = remember { { hour: Double? -> previewHour = hour } }
+    val latestOnScrub by rememberUpdatedState(onScrub)
+    val scrub = remember { { hour: Double -> latestOnScrub(hour) } }
+    val nightShade = sky.content.copy(alpha = 0.05f)
 
-    Box(modifier = modifier) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(ChartHeight)
-                .semantics {
-                    contentDescription =
-                        "UV forecast chart. Current UV index ${formatNumber(currentUv, 1)} at " +
-                            "${formatClock(nowHour)}, peaking at ${formatNumber(peakUv, 1)}. " +
-                            "Drag horizontally to preview another hour."
-                }
-                .scrubHour(onHourChange),
-        ) {
-            val coords = ChartCoords(ChartLeftPad.toPx(), size.width)
-            val h = size.height
-            val yFor: (Double) -> Float = { uv -> h - (uv / yMax).toFloat() * h }
-
-            // Night bands (before sunrise / after sunset). Polar night = fully shaded plot;
-            // polar day = no shading.
-            drawNightBands(coords, h, sunriseHour, sunsetHour, nightShade)
-
-            // Y-axis tick lines + labels.
-            ticks.forEach { uv ->
-                val y = yFor(uv)
-                drawLine(
-                    color = axisColor.copy(alpha = 0.5f),
-                    start = Offset(coords.leftPad, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 1f,
-                )
-                val layout = textMeasurer.measure(uv.toInt().toString(), style = tickStyle)
-                drawText(
-                    textLayoutResult = layout,
-                    topLeft = Offset(
-                        x = coords.leftPad - layout.size.width - 4f,
-                        y = y - layout.size.height / 2f,
-                    ),
-                )
-            }
-
-            // Outdoor session bands behind the curve. Open sessions run out to the real "now".
-            drawSessionBands(coords, h, day, sessions, nowHour, sessionBandColor)
-
-            // Baseline.
-            drawLine(axisColor, Offset(coords.leftPad, h), Offset(size.width, h), strokeWidth = 1f)
-
-            // Filled area + outline, both painted with the UV-band gradient brush.
-            val area = Path().apply {
-                moveTo(coords.leftPad, h)
-                hourlyUv.forEachIndexed { i, uv ->
-                    lineTo(coords.hourToX(i.toDouble()), yFor(uv))
-                }
-                lineTo(coords.leftPad + coords.plotWidth, h)
-                close()
-            }
-            drawPath(area, brush = gradient, alpha = 0.45f)
-
-            val outline = Path().apply {
-                hourlyUv.forEachIndexed { i, uv ->
-                    val x = coords.hourToX(i.toDouble())
-                    val y = yFor(uv)
-                    if (i == 0) moveTo(x, y) else lineTo(x, y)
-                }
-            }
-            drawPath(outline, brush = gradient, style = Stroke(width = 2.5f))
-
-            // Dashed preview marker (draggable scrubber) — drawn first so the solid now-marker
-            // sits on top when the two coincide.
-            val previewX = coords.hourToX(previewHour)
-            drawLine(
-                color = nowColor.copy(alpha = 0.6f),
-                start = Offset(previewX, 0f),
-                end = Offset(previewX, h),
-                strokeWidth = 1.5f,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
-            )
-            drawCircle(
-                color = uvBandColor(uvAtHour(hourlyUv, previewHour)),
-                radius = 4f,
-                center = Offset(previewX, yFor(uvAtHour(hourlyUv, previewHour))),
-                style = Stroke(width = 1.5f),
-            )
-
-            // Solid "now" marker at the real wall-clock hour.
-            val nowX = coords.hourToX(nowHour)
-            drawLine(nowColor, Offset(nowX, 0f), Offset(nowX, h), strokeWidth = 2f)
-            drawCircle(uvBandColor(currentUv), radius = 5f, center = Offset(nowX, yFor(currentUv)))
-        }
-
-        // Inline current-UV readout, top-end.
-        Column(
-            modifier = Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 2.dp),
-            horizontalAlignment = Alignment.End,
-        ) {
-            Text(
-                text = "UV ${formatNumber(currentUv, 1)}",
-                style = MaterialTheme.typography.headlineMedium,
-                color = uvBandColor(currentUv),
-            )
-            Text(
-                text = "Sun ${formatNumber(solarElevationDeg, 0)}° • ${formatClock(nowHour)}",
-                style = MaterialTheme.typography.labelSmall,
-            )
-        }
-    }
-
-    Spacer(Modifier.height(6.dp))
-
-    // Timeline strip: gray (indoor) + green (outdoor). Same left padding so it aligns with the
-    // chart's plot area.
     Canvas(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .height(TimelineHeight)
-            .scrubHour(onHourChange),
+            .height(PlotHeight + StripGap + StripHeight + AxisLabelHeight)
+            .semantics {
+                contentDescription =
+                    "UV forecast chart. UV index ${formatNumber(currentUv, 1)} at ${formatClock(nowHour)}, " +
+                        "peaking at ${formatNumber(day.hourlyUv.max(), 1)}. Drag horizontally to see another hour."
+            }
+            .scrubHour(setPreview, scrub),
     ) {
         val coords = ChartCoords(ChartLeftPad.toPx(), size.width)
-        val h = size.height
-        drawRect(
-            color = IndoorGray.copy(alpha = 0.35f),
-            topLeft = Offset(coords.leftPad, 0f),
-            size = Size(coords.plotWidth, h),
-        )
-        drawNightBands(coords, h, sunriseHour, sunsetHour, nightShade)
-        drawSessionBands(coords, h, day, sessions, nowHour, OutdoorGreen)
-        val previewX = coords.hourToX(previewHour)
-        drawLine(
-            color = nowColor.copy(alpha = 0.6f),
-            start = Offset(previewX, 0f),
-            end = Offset(previewX, h),
-            strokeWidth = 1.5f,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
-        )
-        val nowX = coords.hourToX(nowHour)
-        drawLine(nowColor, Offset(nowX, 0f), Offset(nowX, h), strokeWidth = 2f)
-    }
-
-    Spacer(Modifier.height(4.dp))
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = ChartLeftPad),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        listOf("0", "6", "12", "18", "24").forEach { label ->
-            Text(label, style = MaterialTheme.typography.labelSmall)
+        val h = PlotHeight.toPx()
+        val stripTop = h + StripGap.toPx()
+        val stripBottom = stripTop + StripHeight.toPx()
+        val yFor: (Double) -> Float = { uv -> h - (uv / yMax).toFloat() * h }
+        val pointAt: (Double) -> Offset = { hour ->
+            Offset(coords.hourToX(hour), yFor(smoothValueAt(curve, tangents, hour)))
         }
+
+        drawNightBands(coords, h, sunriseHour, sunsetHour, nightShade)
+
+        UvBandStops.map { it.first }.filter { it <= yMax }.forEach { uv ->
+            val y = yFor(uv)
+            drawLine(sky.fill, Offset(coords.leftPad, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+            val label = textMeasurer.measure(uv.toInt().toString(), style = labelStyle)
+            drawText(label, topLeft = Offset(coords.leftPad - label.size.width - 6.dp.toPx(), y - label.size.height / 2f))
+        }
+
+        sessionSpans(coords, day, sessions, nowHour).forEach { (x0, x1) ->
+            drawRoundRect(
+                color = OutdoorGreen.copy(alpha = 0.18f),
+                topLeft = Offset(x0, 0f),
+                size = Size(x1 - x0, h),
+                cornerRadius = CornerRadius(4.dp.toPx()),
+            )
+        }
+
+        val outline = smoothPath(curve, tangents, coords, yFor)
+        val area = Path().apply {
+            addPath(outline)
+            lineTo(size.width, h)
+            lineTo(coords.leftPad, h)
+            close()
+        }
+        // Fade the fill toward the baseline so the curve reads as light rather than a solid block.
+        drawPath(area, Brush.verticalGradient(*gradient.faded(), startY = 0f, endY = h))
+        drawPath(
+            outline,
+            Brush.verticalGradient(*gradient.toTypedArray(), startY = 0f, endY = h),
+            style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+
+        // Outdoor strip, clipped to a pill.
+        val strip = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    Rect(coords.leftPad, stripTop, size.width, stripBottom),
+                    CornerRadius((stripBottom - stripTop) / 2f),
+                ),
+            )
+        }
+        drawPath(strip, sky.fill)
+        clipPath(strip) {
+            sessionSpans(coords, day, sessions, nowHour).forEach { (x0, x1) ->
+                drawRoundRect(
+                    color = OutdoorGreen,
+                    topLeft = Offset(x0, stripTop),
+                    size = Size(max(x1 - x0, 2.dp.toPx()), stripBottom - stripTop),
+                    cornerRadius = CornerRadius(3.dp.toPx()),
+                )
+            }
+        }
+
+        listOf(0, 6, 12, 18, 24).forEach { hour ->
+            val label = textMeasurer.measure(hour.toString(), style = labelStyle)
+            val x = (coords.hourToX(hour.toDouble()) - label.size.width / 2f)
+                .coerceIn(coords.leftPad, size.width - label.size.width)
+            drawText(label, topLeft = Offset(x, stripBottom + 6.dp.toPx()))
+        }
+
+        val now = pointAt(nowHour)
+        drawLine(sky.content, now, Offset(now.x, stripBottom), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+        drawCircle(Color.White, radius = 8.5.dp.toPx(), center = now)
+        drawCircle(uvBandColor(currentUv), radius = 6.dp.toPx(), center = now)
+
+        previewHour?.let { hour ->
+            val point = pointAt(hour)
+            drawLine(
+                color = sky.content.copy(alpha = 0.7f),
+                start = point,
+                end = Offset(point.x, stripBottom),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(0.1f, 5.dp.toPx())),
+            )
+            drawCircle(sky.sheet, radius = 6.dp.toPx(), center = point)
+            drawCircle(sky.content, radius = 6.dp.toPx(), center = point, style = Stroke(2.dp.toPx()))
+            val text = "${formatClock(hour)} · UV ${formatNumber(day.uvAtHour(hour), 1)}"
+            drawBubble(textMeasurer.measure(text, style = bubbleStyle), above = point, color = sky.content)
+        }
+    }
+}
+
+private fun DrawScope.drawBubble(text: TextLayoutResult, above: Offset, color: Color) {
+    val padX = 12.dp.toPx()
+    val padY = 6.dp.toPx()
+    val bubble = Size(text.size.width + 2 * padX, text.size.height + 2 * padY)
+    val left = (above.x - bubble.width / 2f).coerceIn(0f, (size.width - bubble.width).coerceAtLeast(0f))
+    val top = above.y - bubble.height - 16.dp.toPx()
+    drawRoundRect(color, Offset(left, top), bubble, CornerRadius(bubble.height / 2f))
+    drawText(text, topLeft = Offset(left + padX, top + padY))
+}
+
+private fun smoothPath(
+    values: List<Double>,
+    tangents: List<Double>,
+    coords: ChartCoords,
+    yFor: (Double) -> Float,
+): Path = Path().apply {
+    moveTo(coords.hourToX(0.0), yFor(values.first()))
+    // A cubic Hermite segment is the Bézier with control points a third of the way along each tangent.
+    values.indices.drop(1).forEach { i ->
+        cubicTo(
+            coords.hourToX(i - 2.0 / 3.0), yFor(values[i - 1] + tangents[i - 1] / 3.0),
+            coords.hourToX(i - 1.0 / 3.0), yFor(values[i] - tangents[i] / 3.0),
+            coords.hourToX(i.toDouble()), yFor(values[i]),
+        )
     }
 }
 
@@ -268,61 +288,47 @@ private fun DrawScope.drawNightBands(
     sunsetHour: Double?,
     color: Color,
 ) {
-    if (sunriseHour == null && sunsetHour == null) {
-        drawRect(color = color, topLeft = Offset(coords.leftPad, 0f), size = Size(coords.plotWidth, h))
-        return
+    val nights = if (sunriseHour == null && sunsetHour == null) {
+        listOf(0.0 to 24.0)
+    } else {
+        listOfNotNull(sunriseHour?.let { 0.0 to it }, sunsetHour?.let { it to 24.0 })
     }
-    sunriseHour?.takeIf { it > 0.0 }?.let { sr ->
-        val w = coords.hourToX(sr) - coords.leftPad
-        if (w > 0f) drawRect(color = color, topLeft = Offset(coords.leftPad, 0f), size = Size(w, h))
-    }
-    sunsetHour?.takeIf { it < 24.0 }?.let { ss ->
-        val x0 = coords.hourToX(ss)
-        val w = coords.leftPad + coords.plotWidth - x0
-        if (w > 0f) drawRect(color = color, topLeft = Offset(x0, 0f), size = Size(w, h))
+    nights.filter { (from, to) -> to > from }.forEach { (from, to) ->
+        val x = coords.hourToX(from)
+        drawRoundRect(color, Offset(x, 0f), Size(coords.hourToX(to) - x, h), CornerRadius(8.dp.toPx()))
     }
 }
 
-private fun DrawScope.drawSessionBands(
+/** Pixel spans of the outdoor sessions, clipped to the day. Open sessions run out to [nowHour]. */
+private fun sessionSpans(
     coords: ChartCoords,
-    h: Float,
     day: UvDay,
     sessions: List<OutdoorSession>,
     nowHour: Double,
-    color: Color,
-) {
-    sessions.forEach { s ->
-        val startHour = day.instantToHour(s.start) ?: return@forEach
-        val endHour = s.end?.let { day.instantToHour(it) } ?: nowHour
-        val x0 = coords.hourToX(startHour)
-        val x1 = coords.hourToX(endHour)
-        if (x1 > x0) drawRect(color, topLeft = Offset(x0, 0f), size = Size(x1 - x0, h))
-    }
+): List<Pair<Float, Float>> = sessions.mapNotNull { s ->
+    val end = s.end?.let { day.instantToHour(it) ?: return@mapNotNull null } ?: nowHour
+    val span = coords.hourToX(day.instantToHour(s.start) ?: 0.0) to coords.hourToX(end)
+    span.takeIf { it.second > it.first }
 }
 
-/** Linearly interpolate the 25-point hourly curve at a fractional [hour] (0..24). */
-private fun uvAtHour(hourlyUv: List<Double>, hour: Double): Double {
-    val h = hour.coerceIn(0.0, 24.0)
-    val lo = floor(h).toInt().coerceIn(0, 24)
-    val hi = (lo + 1).coerceAtMost(24)
-    val frac = h - lo
-    return hourlyUv[lo] * (1.0 - frac) + hourlyUv[hi] * frac
+/** Same linear interpolation the model uses, so the bubble and the headline number always agree. */
+private fun UvDay.uvAtHour(hour: Double): Double {
+    val lo = hour.toInt().coerceIn(0, 23)
+    val frac = (hour - lo).coerceIn(0.0, 1.0)
+    return hourlyUv[lo] * (1.0 - frac) + hourlyUv[lo + 1] * frac
 }
 
 /**
- * Builds a vertical gradient brush mapping y-position to UV band color. High UV at top (purple/red),
- * low UV at bottom (green). Colors are anchored at the WHO band thresholds and blend continuously
- * between them.
+ * Vertical gradient stops (0 = top = [yMax]) anchored at the WHO band thresholds, blending
+ * continuously between them.
  */
-private fun buildUvGradient(yMax: Double): Brush {
+private fun uvGradientStops(yMax: Double): List<Pair<Float, Color>> {
     val raw = UvBandStops.filter { it.first <= yMax }
     val withTop = if (raw.last().first < yMax) raw + (yMax to uvBandColor(yMax)) else raw
-    val stops = withTop
+    return withTop
         .map { (uv, color) -> (1.0 - uv / yMax).toFloat().coerceIn(0f, 1f) to color }
         .sortedBy { it.first }
-    return Brush.verticalGradient(colorStops = stops.toTypedArray())
 }
 
-/** Y-axis ticks at the standard UV breakpoints that fit within [yMax]. */
-private fun uvTicks(yMax: Double): List<Double> =
-    UvBandStops.map { it.first }.filter { it <= yMax }
+private fun List<Pair<Float, Color>>.faded(): Array<Pair<Float, Color>> =
+    map { (pos, color) -> pos to color.copy(alpha = 0.55f - 0.43f * pos) }.toTypedArray()

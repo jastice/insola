@@ -95,4 +95,21 @@ class FormattersTest {
     fun formatDuration_negative_clampsToZero() {
         assertEquals("0m", formatDuration((-5).minutes))
     }
+
+    @Test
+    fun formatClock_showsEveryPickedMinuteExactly() {
+        (0 until 24 * 60).forEach { m ->
+            val expected = "${(m / 60).toString().padStart(2, '0')}:${(m % 60).toString().padStart(2, '0')}"
+            assertEquals(expected, formatClock(m / 60.0))
+        }
+    }
+
+    @Test
+    fun burnBarPosition_putsTheLimitInTheMiddle_andClampsTheEnds() {
+        assertEquals(0.0, burnBarPosition(-1.0))
+        assertEquals(0.2, burnBarPosition(0.4), 1e-9)
+        assertEquals(0.5, burnBarPosition(1.0), 1e-9)
+        assertEquals(1.0, burnBarPosition(4.0), 1e-9)
+        assertEquals(1.0, burnBarPosition(9.0), 1e-9)
+    }
 }

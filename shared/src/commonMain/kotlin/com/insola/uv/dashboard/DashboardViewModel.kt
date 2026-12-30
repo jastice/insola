@@ -2,6 +2,8 @@ package com.insola.uv.dashboard
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.insola.uv.data.UserData
+import com.insola.uv.data.UserDataStore
 import com.insola.uv.data.UvForecastProvider
 import com.insola.uv.dev.Fixtures
 import com.insola.uv.dev.Scenario
@@ -89,8 +91,8 @@ data class DashboardState(
     /** Latest patch still covering [now], or null. Drives the countdown bar in the UI. */
     val activeAttenuation: AttenuationTimeline.Patch?,
     /**
-     * Numeric UV transmittance actually applied to forward-looking projections at [now] — what the
-     * [attenuation] timeline says at [now]. `1.0` means bare skin.
+     * UV transmittance of the sunscreen at [now], per the [attenuation] timeline. `1.0` means bare
+     * skin. Projections don't hold it constant; they follow the timeline as it decays.
      */
     val effectiveTransmittance: Double,
     /**
@@ -146,12 +148,15 @@ class DashboardViewModel(
     private val locationProvider: LocationProvider,
     private val clock: Clock = Clock.System,
     private val zone: TimeZone = TimeZone.currentSystemDefault(),
+    private val store: UserDataStore = UserDataStore.None,
 ) : ViewModel() {
 
+    private val restored = store.load().forDay(todayStart())
+
     private val previewHourFlow = MutableStateFlow(wallClockHourOfDay(clock, zone))
-    private val profileFlow = MutableStateFlow(SkinProfile.Default)
-    private val sessionsFlow = MutableStateFlow<List<OutdoorSession>>(emptyList())
-    private val attenuationFlow = MutableStateFlow(AttenuationTimeline.Empty)
+    private val profileFlow = MutableStateFlow(restored.profile)
+    private val sessionsFlow = MutableStateFlow(restored.sessions)
+    private val attenuationFlow = MutableStateFlow(restored.attenuation)
 
     /** The current day-model + load status. Seeded synchronously so the first frame already renders. */
     private val loadStateFlow = MutableStateFlow(initialEstimate())
@@ -213,8 +218,33 @@ class DashboardViewModel(
     private fun rollOverDayIfStale() {
         val load = loadStateFlow.value
         if (load.mode == DayMode.Fixture) return
+        dropEarlierDays()
         if (loadJob?.isActive == true) return // a load is already in flight; let it land
-        if (clock.todayIn(zone).atStartOfDayIn(zone) > load.day.dayStart) refresh()
+        if (todayStart() > load.day.dayStart) refresh()
+    }
+
+    private fun todayStart(): Instant = clock.todayIn(zone).atStartOfDayIn(zone)
+
+    private fun currentUserData() = UserData(profileFlow.value, sessionsFlow.value, attenuationFlow.value)
+
+    private fun dropEarlierDays() {
+        val current = currentUserData()
+        val today = current.forDay(todayStart())
+        if (today != current) {
+            showUserData(today)
+            persist()
+        }
+    }
+
+    private fun showUserData(data: UserData) {
+        profileFlow.value = data.profile
+        sessionsFlow.value = data.sessions
+        attenuationFlow.value = data.attenuation
+    }
+
+    /** Save the user's entries. Never while a dev fixture is up: its log is made up. */
+    private fun persist() {
+        if (selectedScenarioIdFlow.value == null) store.save(currentUserData())
     }
 
     private fun toUiState(
@@ -326,12 +356,11 @@ class DashboardViewModel(
         )
     }
 
-    /** Return to live mode from a dev fixture: reset to the estimate and reload. */
+    /** Return to live mode from a dev fixture: bring back the real log, reset to the estimate and reload. */
     fun goLive() {
         if (selectedScenarioIdFlow.value == null) return
         selectedScenarioIdFlow.value = null
-        sessionsFlow.value = emptyList()
-        attenuationFlow.value = AttenuationTimeline.Empty
+        showUserData(store.load().forDay(todayStart()))
         previewHourFlow.value = wallClockHourOfDay(clock, zone)
         loadStateFlow.value = initialEstimate()
         refresh()
@@ -349,10 +378,12 @@ class DashboardViewModel(
 
     fun setPhototype(p: SkinSensitivity) {
         profileFlow.value = profileFlow.value.copy(phototype = p)
+        persist()
     }
 
     fun setAcclimatization(a: Acclimatization) {
         profileFlow.value = profileFlow.value.copy(acclimatization = a)
+        persist()
     }
 
     /**
@@ -364,10 +395,25 @@ class DashboardViewModel(
         if (spf == Spf.Off) return
         val patch = AttenuationTimeline.Patch(appliedAt = currentNow(), labelTransmittance = spf.transmittance)
         attenuationFlow.value = attenuationFlow.value + patch
+        persist()
     }
 
-    fun clearSunscreenApplication() {
-        attenuationFlow.value = AttenuationTimeline.Empty
+    /** Correct when the latest sunscreen went on. Ignored for times that haven't happened yet. */
+    fun setLatestSunscreenTime(appliedAt: Instant) {
+        val now = currentNow()
+        val patches = attenuationFlow.value.patches
+        val latest = patches.maxByOrNull { it.appliedAt } ?: return
+        if (appliedAt > now) return
+        attenuationFlow.value = AttenuationTimeline(patches - latest + latest.copy(appliedAt = appliedAt))
+        persist()
+    }
+
+    /** Undo the latest application; earlier ones stay, so past exposure keeps the protection it had. */
+    fun removeLatestSunscreen() {
+        val patches = attenuationFlow.value.patches
+        val latest = patches.maxByOrNull { it.appliedAt } ?: return
+        attenuationFlow.value = AttenuationTimeline(patches - latest)
+        persist()
     }
 
     /**
@@ -383,12 +429,31 @@ class DashboardViewModel(
                 list.dropLast(1) + last.copy(end = now)
             else -> list + OutdoorSession(start = now)
         }
+        persist()
     }
 
     fun removeSession(index: Int) {
         val list = sessionsFlow.value
         if (index !in list.indices) return
         sessionsFlow.value = list.toMutableList().apply { removeAt(index) }
+        persist()
+    }
+
+    /** Replace the entry at [index]. Invalid edits (see [sessionProblem]) are ignored. */
+    fun updateSession(index: Int, session: OutdoorSession) {
+        val list = sessionsFlow.value
+        if (index !in list.indices) return
+        saveSession(session, others = list.filterIndexed { i, _ -> i != index })
+    }
+
+    /** Log an entry after the fact. Invalid entries (see [sessionProblem]) are ignored. */
+    fun addSession(session: OutdoorSession) = saveSession(session, others = sessionsFlow.value)
+
+    /** Kept in start order so a running entry stays last, which [toggleOutside] relies on. */
+    private fun saveSession(session: OutdoorSession, others: List<OutdoorSession>) {
+        if (sessionProblem(session, others, currentNow()) != null) return
+        sessionsFlow.value = (others + session).sortedBy { it.start }
+        persist()
     }
 
     /**

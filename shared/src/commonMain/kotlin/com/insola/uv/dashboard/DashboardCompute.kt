@@ -40,7 +40,8 @@ object DashboardCompute {
         // The effective UV transmittance at any instant is whatever the [attenuation] timeline
         // says — bare skin (1.0) where no patch covers it. Past-looking integrals slice each
         // exposure interval at the timeline's step boundaries so a single transmittance applies
-        // per slice. Forward-looking projections (time-to-burn) use the transmittance at `now`.
+        // per slice. Forward-looking projections (time-to-burn)
+        // follow the same decay from `now` on.
         val effectiveTransmittanceNow = attenuation.transmittanceAt(now)
         val activeAttenuation = attenuation.activeAt(now)
 
@@ -62,7 +63,7 @@ object DashboardCompute {
             now = now,
             forecast = forecast,
             profile = profile,
-            assumedFactor = effectiveTransmittanceNow,
+            attenuation = attenuation,
             alreadyAccumulated = accumulated,
             thresholdMultiplier = 1.0,
         )
@@ -70,7 +71,7 @@ object DashboardCompute {
             now = now,
             forecast = forecast,
             profile = profile,
-            assumedFactor = effectiveTransmittanceNow,
+            attenuation = attenuation,
             alreadyAccumulated = accumulated,
             thresholdMultiplier = 2.0,
         )

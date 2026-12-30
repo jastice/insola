@@ -1,5 +1,6 @@
 package com.insola.uv.dose
 
+import com.insola.uv.domain.AttenuationTimeline
 import com.insola.uv.domain.SkinProfile
 import com.insola.uv.domain.UvForecast
 import com.insola.uv.domain.UvSample
@@ -15,6 +16,7 @@ object BurnModel {
         val uvA: Double,
         val uvB: Double,
         val hours: Double,
+        val factor: Double,
         val dose: Double,
     )
 
@@ -34,15 +36,43 @@ object BurnModel {
         assumedFactor: Double,
         alreadyAccumulated: Double = 0.0,
         thresholdMultiplier: Double = 1.0,
+    ): Duration? = timeToThreshold(
+        now, forecast, profile, factorAt = { assumedFactor }, cuts = emptyList(), alreadyAccumulated, thresholdMultiplier,
+    )
+
+    /**
+     * Same projection under sunscreen that keeps wearing off: every slice uses the [attenuation] in
+     * force at that moment, on the same sampling grid the past-exposure integral uses.
+     */
+    fun timeToThreshold(
+        now: Instant,
+        forecast: UvForecast,
+        profile: SkinProfile,
+        attenuation: AttenuationTimeline,
+        alreadyAccumulated: Double = 0.0,
+        thresholdMultiplier: Double = 1.0,
+    ): Duration? = timeToThreshold(
+        now, forecast, profile, attenuation::transmittanceAt, attenuation.criticalTimes(), alreadyAccumulated, thresholdMultiplier,
+    )
+
+    /** [factorAt] is read at the middle of each slice; [cuts] adds slice borders between the samples. */
+    private fun timeToThreshold(
+        now: Instant,
+        forecast: UvForecast,
+        profile: SkinProfile,
+        factorAt: (Instant) -> Double,
+        cuts: List<Instant>,
+        alreadyAccumulated: Double,
+        thresholdMultiplier: Double,
     ): Duration? {
         val threshold = profile.effectiveMedUvIndexHours * thresholdMultiplier
-        if (assumedFactor <= 0.0) return null
         if (alreadyAccumulated >= threshold) return Duration.ZERO
         if (forecast.samples.size < 2) return null
 
         val segments = forecast.samples
             .zipWithNext()
-            .mapNotNull { (a, b) -> evaluateSegment(a, b, now, assumedFactor) }
+            .flatMap { (a, b) -> splitAt(a, b, cuts) }
+            .mapNotNull { (a, b) -> evaluateSegment(a, b, now, factorAt) }
 
         // cumulative[k] = dose accumulated BEFORE segment k (cumulative[0] == alreadyAccumulated).
         val cumulative = segments.runningFold(alreadyAccumulated) { acc, seg -> acc + seg.dose }
@@ -51,23 +81,30 @@ object BurnModel {
 
         val seg = segments[crossIdx]
         val needed = threshold - cumulative[crossIdx]
-        val crossingHours = solveCrossingHours(seg.uvA, seg.uvB, seg.hours, assumedFactor, needed)
+        val crossingHours = solveCrossingHours(seg.uvA, seg.uvB, seg.hours, seg.factor, needed)
         val crossingMillis = (crossingHours * 3_600_000.0).toLong()
         return (seg.segStart - now) + crossingMillis.milliseconds
+    }
+
+    private fun splitAt(a: UvSample, b: UvSample, cuts: List<Instant>): List<Pair<UvSample, UvSample>> {
+        val inner = cuts.filter { it > a.time && it < b.time }.distinct().sorted()
+            .map { UvSample(it, lerp(a.time, a.uvIndex, b.time, b.uvIndex, it)) }
+        return (listOf(a) + inner + b).zipWithNext()
     }
 
     private fun evaluateSegment(
         a: UvSample,
         b: UvSample,
         now: Instant,
-        factor: Double,
+        factorAt: (Instant) -> Double,
     ): EvaluatedSegment? {
         if (b.time <= now) return null
         val segStart = maxOf(a.time, now)
         val uvA = lerp(a.time, a.uvIndex, b.time, b.uvIndex, segStart)
         val hours = (b.time - segStart).inWholeMilliseconds / 3_600_000.0
+        val factor = factorAt(segStart + (b.time - segStart) / 2)
         val dose = 0.5 * (uvA + b.uvIndex) * hours * factor
-        return EvaluatedSegment(segStart, uvA, b.uvIndex, hours, dose)
+        return EvaluatedSegment(segStart, uvA, b.uvIndex, hours, factor, dose)
     }
 
     /**

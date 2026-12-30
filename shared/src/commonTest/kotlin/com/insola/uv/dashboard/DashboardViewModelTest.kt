@@ -1,8 +1,12 @@
 package com.insola.uv.dashboard
 
+import com.insola.uv.data.JsonUserDataStore
 import com.insola.uv.data.UvForecastProvider
 import com.insola.uv.dev.Fixtures
 import com.insola.uv.domain.GeoPoint
+import com.insola.uv.domain.OutdoorSession
+import com.insola.uv.domain.SkinSensitivity
+import com.insola.uv.domain.Spf
 import com.insola.uv.domain.UvForecast
 import com.insola.uv.domain.UvSample
 import com.insola.uv.location.LocationProvider
@@ -177,7 +181,7 @@ class DashboardViewModelTest {
         testScheduler.runCurrent()
 
         clock.current = Instant.parse("2026-07-02T10:00:30Z")
-        vm.applySunscreen(com.insola.uv.domain.Spf.Spf30)
+        vm.applySunscreen(Spf.Spf30)
         testScheduler.runCurrent()
 
         assertNotNull(
@@ -233,5 +237,80 @@ class DashboardViewModelTest {
 
         assertEquals(1, forecast.fetchCount)
         assertEquals(Instant.parse("2026-07-02T00:00:00Z"), vm.uiState.value.dashboard.day.dayStart)
+    }
+
+    @Test
+    fun editingTheLog_changesTimes_keepsOrder_andIgnoresInvalidEdits() = runVmTest {
+        val clock = MutableClock(Instant.parse("2026-07-02T14:00:00Z"))
+        val vm = viewModel(clock)
+        testScheduler.runCurrent()
+        fun at(time: String) = Instant.parse("2026-07-02T${time}:00Z")
+        fun sessions() = testScheduler.runCurrent().let { vm.uiState.value.dashboard.sessions }
+
+        vm.toggleOutside() // running since 14:00
+        clock.current = at("14:30")
+        vm.addSession(OutdoorSession(at("09:00"), at("10:00")))
+        assertEquals(listOf(at("09:00"), at("14:00")), sessions().map { it.start })
+        assertTrue(vm.uiState.value.dashboard.isCurrentlyOutside, "a past entry must not displace the running one")
+
+        vm.updateSession(0, OutdoorSession(at("09:15"), at("10:00")))
+        vm.updateSession(1, OutdoorSession(at("13:40")))
+        assertEquals(listOf(at("09:15"), at("13:40")), sessions().map { it.start })
+
+        vm.updateSession(0, OutdoorSession(at("09:15"), at("13:50"))) // overlaps the running entry
+        assertEquals(at("10:00"), sessions().first().end)
+    }
+
+    @Test
+    fun sunscreenTime_canBeCorrected_andTheLatestApplicationUndone() = runVmTest {
+        val clock = MutableClock(Instant.parse("2026-07-02T10:00:00Z"))
+        val vm = viewModel(clock)
+        testScheduler.runCurrent()
+        fun applied() = testScheduler.runCurrent().let { vm.uiState.value.dashboard.attenuation.patches.map { it.appliedAt } }
+        val first = Instant.parse("2026-07-02T09:45:00Z")
+
+        vm.applySunscreen(Spf.Spf30)
+        vm.setLatestSunscreenTime(first)
+        assertEquals(listOf(first), applied())
+        vm.setLatestSunscreenTime(Instant.parse("2026-07-02T11:00:00Z")) // still in the future
+        assertEquals(listOf(first), applied())
+
+        vm.applySunscreen(Spf.Spf50)
+        assertEquals(2, applied().size)
+        vm.removeLatestSunscreen()
+        assertEquals(listOf(first), applied())
+    }
+
+    @Test
+    fun entries_surviveARestart_butNeitherDevScenariosNorTheNextDay() = runVmTest {
+        val clock = MutableClock(Instant.parse("2026-07-02T10:00:00Z"))
+        var slot: String? = null
+        fun start() = DashboardViewModel(
+            FakeForecastProvider(clock, zone), FakeLocationProvider(point), clock, zone,
+            JsonUserDataStore(read = { slot }, write = { slot = it }),
+        ).also { createdViewModels += it; testScheduler.runCurrent() }
+        fun DashboardViewModel.state() = testScheduler.runCurrent().let { uiState.value.dashboard }
+
+        val first = start()
+        first.setPhototype(SkinSensitivity.I)
+        first.toggleOutside()
+        first.applySunscreen(Spf.Spf50)
+
+        val second = start()
+        assertEquals(SkinSensitivity.I, second.state().profile.phototype)
+        assertTrue(second.state().isCurrentlyOutside)
+        assertEquals(1, second.state().attenuation.patches.size)
+
+        second.selectScenario(Fixtures.all.first().id)
+        second.toggleOutside()
+        second.toggleOutside()
+        assertEquals(1, start().state().sessions.size)
+        second.goLive()
+        assertTrue(second.state().isCurrentlyOutside, "leaving dev mode brings the real log back")
+
+        clock.current = Instant.parse("2026-07-03T09:00:00Z")
+        val nextDay = start()
+        assertEquals(SkinSensitivity.I, nextDay.state().profile.phototype)
+        assertEquals(emptyList(), nextDay.state().sessions)
     }
 }

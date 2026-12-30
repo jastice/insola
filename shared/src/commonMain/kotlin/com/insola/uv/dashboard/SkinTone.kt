@@ -41,6 +41,9 @@ internal fun skinTone(
     return lerp(base, maxTan, frac.coerceIn(0f, 1f))
 }
 
+/** Luminance at which black and white text contrast equally: √(1.05 · 0.05) − 0.05. */
+private const val EQUAL_CONTRAST_LUMINANCE = 0.179f
+
 /** Black or white, whichever contrasts better against [this]. */
 internal fun Color.contrastingOnTone(): Color =
-    if (luminance() > 0.5f) Color.Black else Color.White
+    if (luminance() > EQUAL_CONTRAST_LUMINANCE) Color.Black else Color.White

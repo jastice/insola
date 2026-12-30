@@ -11,7 +11,7 @@ policy with what is really stored, for how long and on what legal basis.
 
 > As of 29 December 2026
 >
-> Insola needs to know where you are to fetch the UV forecast for that place. It sends your location to a weather service and not to us. It has no accounts, no ads and no analytics, and Trurl runs no server for it. What you enter about your skin and your time outdoors stays on your phone.
+> Insola needs to know where you are to fetch the UV forecast for that place. It sends your location to a weather service and not to us. It has no accounts, no ads and no analytics, and Trurl runs no server for it. What you enter about your skin and your time outdoors stays on your phone, and in its backup if you use one.
 >
 > This applies to the Android app, which is still in development.
 >
@@ -41,11 +41,11 @@ policy with what is really stored, for how long and on what legal basis.
 >
 > **What stays on your phone**
 >
-> Your skin type, your sunscreen and the times you spent outdoors are used only on the phone, to work out burn time and vitamin D. They are sent to no one. At present the app doesn't save them either: they are gone when it closes.
+> Your skin type, your sunscreen and the times you spent outdoors are used only on the phone, to work out burn time and vitamin D. The app sends them to no one. It saves them there so that they are still there when you reopen it. If you have Android's backup switched on, they are part of the backup in your Google account. Times and sunscreen from earlier days are deleted when you use the app on a later day. Your skin type stays until you change it, clear the app's data or uninstall the app.
 >
 > **What may be added**
 >
-> Insola may later cost money, save your entries on the phone, estimate your time outdoors by itself and count how the app is used. None of this exists yet, and there would still be no accounts:
+> Insola may later cost money, estimate your time outdoors by itself and count how the app is used. None of this exists yet, and there would still be no accounts:
 >
 > - **Purchases** would go through the app store, which handles the payment under its own privacy policy.
 > - **Automatic tracking** may use your location in the background and your phone's activity recognition, if you allow it.
@@ -67,7 +67,7 @@ policy with what is really stored, for how long and on what legal basis.
 
 > Stand: 29. Dezember 2026
 >
-> Insola muss wissen, wo du bist, um die UV-Vorhersage für diesen Ort zu holen. Dafür schickt die App deinen Standort an einen Wetterdienst, nicht an uns. Es gibt keine Konten, keine Werbung und keine Nutzungsanalyse, und Trurl betreibt keinen Server dafür. Was du über deine Haut und deine Zeit im Freien eingibst, bleibt auf deinem Handy.
+> Insola muss wissen, wo du bist, um die UV-Vorhersage für diesen Ort zu holen. Dafür schickt die App deinen Standort an einen Wetterdienst, nicht an uns. Es gibt keine Konten, keine Werbung und keine Nutzungsanalyse, und Trurl betreibt keinen Server dafür. Was du über deine Haut und deine Zeit im Freien eingibst, bleibt auf deinem Handy und in dessen Sicherung, falls du eine nutzt.
 >
 > Das gilt für die Android-App, die noch in Entwicklung ist.
 >
@@ -97,11 +97,11 @@ policy with what is really stored, for how long and on what legal basis.
 >
 > **Was auf deinem Handy bleibt**
 >
-> Dein Hauttyp, deine Sonnencreme und deine Zeiten im Freien werden nur auf dem Handy verwendet, um Sonnenbrandzeit und Vitamin D auszurechnen. Sie werden an niemanden übertragen. Zurzeit speichert die App sie auch nicht: Wenn sie beendet wird, sind sie weg.
+> Dein Hauttyp, deine Sonnencreme und deine Zeiten im Freien werden nur auf dem Handy verwendet, um Sonnenbrandzeit und Vitamin D auszurechnen. Die App überträgt sie an niemanden. Sie speichert sie dort, damit sie beim nächsten Öffnen noch da sind. Wenn du Androids Sicherung eingeschaltet hast, gehören sie zur Sicherung in deinem Google-Konto. Zeiten und Sonnencreme von früheren Tagen löscht sie, sobald du sie an einem späteren Tag benutzt. Dein Hauttyp bleibt, bis du ihn änderst, die App-Daten löschst oder die App deinstallierst.
 >
 > **Was dazukommen kann**
 >
-> Insola kann später Geld kosten, deine Eingaben auf dem Handy speichern, deine Zeit im Freien selbst schätzen und zählen, wie die App benutzt wird. Nichts davon gibt es bisher, und Konten gäbe es weiterhin keine:
+> Insola kann später Geld kosten, deine Zeit im Freien selbst schätzen und zählen, wie die App benutzt wird. Nichts davon gibt es bisher, und Konten gäbe es weiterhin keine:
 >
 > - **Käufe** würden über den App-Store laufen, der die Zahlung nach seiner eigenen Datenschutzerklärung abwickelt.
 > - **Die automatische Erfassung** könnte deinen Standort im Hintergrund und die Aktivitätserkennung deines Handys nutzen, wenn du es erlaubst.
@@ -122,8 +122,8 @@ policy with what is really stored, for how long and on what legal basis.
 ## Known before release
 
 - **Open-Meteo's free API is for non-commercial use only.** A paid app needs a paid plan or another provider.
-- **Backup:** `allowBackup` is unset and Android's default is on, so saved sessions would be copied to the
-  user's Google Drive. Harmless while nothing is saved.
+- **Saving entries is built but not yet in the published version of this policy.** The page at
+  `trurl.systems/privacy/insola/` has to change, with a new date, before a release that saves them.
 - **Background location:** Google Play requires its own disclosure in the app before the permission prompt,
   and approves it case by case.
 - **Metrics:** a pseudonym is still personal data, and storing an ID on the phone only for statistics needs

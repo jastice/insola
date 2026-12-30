@@ -1,5 +1,8 @@
 package com.insola.uv.dose
 
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.minutes
+import com.insola.uv.domain.AttenuationTimeline
 import com.insola.uv.domain.GeoPoint
 import com.insola.uv.domain.Acclimatization
 import com.insola.uv.domain.SkinProfile
@@ -131,5 +134,25 @@ class BurnModelTest {
         assertNotNull(tR)
         assertNotNull(tF)
         assertTrue(tF < tR)
+    }
+
+    @Test
+    fun decayingSunscreen_isLessTimeThanItsStartingStrength_andMatchesThePastDoseIntegral() {
+        val forecast = UvForecast(GeoPoint(0.0, 0.0), (0..12).map { UvSample(origin + it.hours, 7.0) })
+        val profile = SkinProfile(SkinSensitivity.III)
+        val patch = AttenuationTimeline.Patch(appliedAt = origin, labelTransmittance = 1.0 / 30.0)
+        val sunscreen = AttenuationTimeline(listOf(patch))
+
+        val constant = BurnModel.timeToThreshold(origin, forecast, profile, assumedFactor = patch.initialTransmittance)
+        val decaying = BurnModel.timeToThreshold(origin, forecast, profile, sunscreen)
+        val bare = BurnModel.timeToThreshold(origin, forecast, profile, AttenuationTimeline.Empty)
+
+        assertNotNull(constant); assertNotNull(decaying); assertNotNull(bare)
+        assertTrue(bare < decaying && decaying < constant, "bare=$bare decaying=$decaying constant=$constant")
+        // Independently add up the dose minute by minute: it must reach the limit at the projected time.
+        val dose = (0 until decaying.inWholeMinutes.toInt()).sumOf { m ->
+            7.0 / 60.0 * sunscreen.transmittanceAt(origin + m.minutes + 30.seconds)
+        }
+        assertEquals(profile.effectiveMedUvIndexHours, dose, 0.06)
     }
 }

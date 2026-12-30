@@ -1,5 +1,6 @@
 package com.insola.uv.dashboard
 
+import com.insola.uv.dose.BurnTier
 import com.insola.uv.dose.VitaminDModel
 import kotlin.math.round
 import kotlin.time.Duration
@@ -23,7 +24,8 @@ internal fun formatNumber(value: Double, decimals: Int): String {
 internal fun formatClock(hourOfDay: Double): String {
     // The scrubber clamps to 24.0; display end-of-day as 23:59 rather than rolling minutes into
     // an out-of-band hour or showing a misleading "23:00".
-    val totalMinutes = (hourOfDay * 60).toInt().coerceIn(0, 24 * 60 - 1)
+    // The epsilon keeps a picked 13:20 (13.3333… h) from truncating to 13:19.
+    val totalMinutes = (hourOfDay * 60 + 1e-6).toInt().coerceIn(0, 24 * 60 - 1)
     val hh = totalMinutes / 60
     val mm = totalMinutes % 60
     return hh.toString().padStart(2, '0') + ":" + mm.toString().padStart(2, '0')
@@ -46,4 +48,20 @@ internal fun vitaminDLabel(bucket: VitaminDModel.Bucket): String = when (bucket)
     VitaminDModel.Bucket.Low -> "Low"
     VitaminDModel.Bucket.Adequate -> "Adequate"
     VitaminDModel.Bucket.Sufficient -> "Sufficient"
+}
+
+/** Share of the burn bar spent on the way to the first-reddening limit; the rest covers up to 4× it. */
+private const val BURN_LIMIT_POSITION = 0.5
+
+/**
+ * Position (0..1) of a dose on the burn bar, given as a fraction of the user's limit. The scale is
+ * stretched below the limit so "40% of your limit" doesn't look like a nearly empty bar.
+ */
+internal fun burnBarPosition(fractionOfLimit: Double): Double {
+    val f = fractionOfLimit.coerceIn(0.0, BurnTier.CEILING_FRACTION_OF_MED)
+    return if (f <= 1.0) {
+        f * BURN_LIMIT_POSITION
+    } else {
+        BURN_LIMIT_POSITION + (f - 1.0) / (BurnTier.CEILING_FRACTION_OF_MED - 1.0) * (1.0 - BURN_LIMIT_POSITION)
+    }
 }

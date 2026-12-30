@@ -135,6 +135,9 @@ the trade-off is visible at a glance.
   surface reflection, altitude, residual cloud). Callers must avoid
   double-counting — e.g. open-meteo UV index is already
   cloud-attenuated, so cloud cover should not be re-applied via factor.
+- **Projections under sunscreen follow its decay.** Time-to-burn slices the
+  forecast on the `AttenuationTimeline` grid (5 min) and reads the
+  transmittance per slice, the same way past exposure is integrated.
 - **`disc < 0` fallback in `solveCrossingHours`** returns `hours`. The
   function is only called when the caller has established that the
   segment crosses the threshold, so this fires only on floating-point

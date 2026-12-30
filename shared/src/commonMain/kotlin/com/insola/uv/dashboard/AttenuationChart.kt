@@ -14,6 +14,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -71,12 +73,12 @@ internal fun AttenuationChart(
     now: Instant,
     modifier: Modifier = Modifier,
 ) {
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val curveColor = MaterialTheme.colorScheme.primary
-    val gridColor = onSurface.copy(alpha = 0.15f)
-    val markerColor = onSurface.copy(alpha = 0.4f)
-    val reapplyZoneColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
-    val labelStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, color = onSurface)
+    val sky = LocalSkyPalette.current
+    val curveColor = if (sky.isDark) ShieldBlueOnDark else ShieldBlue
+    val gridColor = sky.fill
+    val markerColor = sky.content.copy(alpha = 0.4f)
+    val reapplyZoneColor = MaterialTheme.colorScheme.error.copy(alpha = 0.22f)
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, color = sky.secondary)
     val textMeasurer = rememberTextMeasurer()
 
     val samples = remember(timeline, now) { sampleEffectiveSpf(timeline, now) }
@@ -91,7 +93,7 @@ internal fun AttenuationChart(
     val applyMarkers = remember(timeline, now) { applyMarkersInsideWindow(timeline, now) }
 
     val currentSpf = effectiveSpfAt(timeline, now)
-    Box(modifier = modifier.fillMaxWidth().height(72.dp)) {
+    Box(modifier = modifier.fillMaxWidth().height(80.dp)) {
         Canvas(
             Modifier.fillMaxSize().semantics {
                 contentDescription =
@@ -103,7 +105,7 @@ internal fun AttenuationChart(
             val leftPad = 22.dp.toPx()
             val rightPad = 4.dp.toPx()
             val topPad = 4.dp.toPx()
-            val bottomPad = 12.dp.toPx()
+            val bottomPad = 16.dp.toPx()
             val plotW = size.width - leftPad - rightPad
             val plotH = size.height - topPad - bottomPad
             val plotLeft = leftPad
@@ -253,7 +255,10 @@ private fun DrawScope.drawGridAndLabels(
         val layout = measurer.measure(label, style = labelStyle)
         drawText(
             layout,
-            topLeft = Offset(x - layout.size.width / 2f, baselineY + 2.dp.toPx()),
+            topLeft = Offset(
+                (x - layout.size.width / 2f).coerceIn(0f, size.width - layout.size.width),
+                baselineY + 3.dp.toPx(),
+            ),
         )
     }
 }
@@ -325,7 +330,10 @@ private fun DrawScope.drawCurve(
         moveTo(xFor(samples.first().elapsedHours), yFor(samples.first().spf))
         samples.drop(1).forEach { lineTo(xFor(it.elapsedHours), yFor(it.spf)) }
     }
-    drawPath(path, color = color, style = Stroke(width = 2.dp.toPx()))
+    drawPath(path, color = color, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    val now = Offset(xFor(samples.first().elapsedHours), yFor(samples.first().spf))
+    drawCircle(Color.White, radius = 6.dp.toPx(), center = now)
+    drawCircle(color, radius = 4.dp.toPx(), center = now)
 }
 
 private fun formatSpf(value: Double): String {
